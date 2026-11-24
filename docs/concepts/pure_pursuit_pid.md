@@ -95,8 +95,11 @@ CARLA-specific points:
 | Concept | Where |
 |---|---|
 | Arc geometry | `control/pure_pursuit.py::pure_pursuit_steer` (**your turn**) + `tests/test_pure_pursuit.py` |
-| Look-ahead point selection, δ → steer | `control/pure_pursuit.py` (next) |
-| Speed PID | `control/pid.py` (next) |
+| Rear-axle position, look-ahead point (along the path), δ → steer, PID → throttle/brake | `control/pp_pid.py::PurePursuitPID.step` + `tests/test_pp_pid.py` |
+| Vehicle geometry (wheelbase, rear-axle offset, max steer) read from CARLA physics | `agent/b2d_agent.py::vehicle_geometry`. Measured: L = 2.86 m, rear axle −1.38 m, δ_max = 70° |
+| Speed PID (anti-windup, derivative on measurement) | `control/pid.py::PID` + `tests/test_pid.py` |
+| Target speed: limit cap, curve limit √(a_lat/|κ|), backward braking pass | `planning/route_follow.py::RouteFollower.plan` + `tests/test_route_follow.py` |
+| Dense route, arc-length resampling, windowed projection, curvature | `planning/route.py` + `tests/test_route.py` (D-007) |
 
 ## Explain it in 60 seconds
 "Pure pursuit is a geometric steering law. Every tick you pick a point on the path a

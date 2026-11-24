@@ -56,3 +56,47 @@ Each entry records a choice between real alternatives. Format: context, options 
 **How we'll know it was right:** DummyAgent smoke route runs to a scored result; all dev-subset scenario types load without Python errors.
 **Interview soundbite:** "The benchmark said Python 3.7 only. I found the actual cause, a removed XML API in three lines, patched it reproducibly, and logged the diff with every result so the scoring is provably unchanged."
 
+## D-007: Follow the evaluator's dense 1 m route, resampled to uniform 1 m arc length (Phase 1)
+**Context:** the leaderboard base class's `set_global_plan` downsamples the route to ~1 point per 50 m (+ junction/lane-change points). Pure pursuit with a 4–20 m look-ahead needs a dense path. The evaluator itself builds the route with `GlobalRoutePlanner(hop_resolution=1.0)` and passes that dense list to `set_global_plan` before downsampling.
+**Options considered:** (a) linearly interpolate the sparse 50 m points; (b) keep the dense world-coordinate plan passed to `set_global_plan`; (c) re-trace between sparse points with our own `GlobalRoutePlanner`.
+**Decision:** (b), then `planning/route.py::resample_polyline` to exactly 1 m arc-length spacing (dropping the duplicate points where consecutive traces join), plus smoothed signed curvature.
+**Why:** (a) cuts corners: a chord between points 50 m apart runs straight across a junction's curve. (c) rebuilds the same thing (b) already gives us. Uniform spacing makes "the point L_d ahead" a lookup, and keeps finite-difference curvature well-conditioned.
+**Trade-offs / risks:** uses route information that sparse-route agents (TCP, UniAD…) don't use. Fair across B0–B5 because every run uses the same route input, but noted for the baselines comparison (D-008). Progress tracking uses a windowed projection so overlapping route parts can't capture the ego (tested).
+**How we'll know it was right:** low mean |cross-track error| in B0 tick logs; no "skip ahead" jumps in `route_s`.
+**Interview soundbite:** "The benchmark hands agents a route thinned to one point every 50 m. Interpolating that cuts junction corners, so I kept the dense route the evaluator traced and resampled it by arc length."
+
+## D-008: Privileged-information policy: ground-truth ego pose + route + speed limit in all runs (Phase 1)
+**Context:** the leaderboard's SENSORS track gives agents GNSS/IMU/speedometer. Our research question is about *perceiving the environment* (oracle vs learned BEV), not localisation.
+**Options considered:** (a) estimate pose from GNSS+IMU (EKF); (b) use the hero actor's ground-truth transform and posted speed limit in every run; (c) mix per run.
+**Decision:** (b) for B0–B5: GT pose from `hero_actor.get_transform()`, speed from the speedometer sensor (legal), dense route (D-007), speed limit from `vehicle.get_speed_limit()`.
+**Why:** keeps exactly one variable changing between B3 and B4 (perception). Localisation error would muddy the perception-gap attribution, which is the headline result.
+**Trade-offs / risks:** our numbers are **not directly comparable** to sensor-only leaderboard entries. Every results table must say "privileged localisation + route; oracle or learned BEV". Optional extension: GNSS/IMU EKF as a B6.
+**How we'll know it was right:** failure analysis (Phase 4) can attribute B4 infractions to perception without a localisation confound.
+**Interview soundbite:** "I deliberately gave every configuration ground-truth localisation, so the oracle-versus-learned gap measures perception only, and I state that wherever I compare to published numbers."
+
+## D-009: `Planner.plan` / `SafetyLayer.check` accept `bev: BEV | None` (Phase 1)
+**Context:** the interface spec types the planner input as `BEV`. B0 has no BEV.
+**Options considered:** (a) `BEV | None`; (b) pass an all-zeros BEV; (c) a separate B0 code path bypassing the interface.
+**Decision:** (a).
+**Why:** an all-zeros grid looks like *valid data* ("no obstacles anywhere") and would silently hide a misconfigured run that forgot its BEV provider. `None` fails loudly if a BEV-using planner gets none. (c) breaks "one interface, swappable implementations".
+**Trade-offs / risks:** BEV-using implementations must check for `None`. Small cost.
+**How we'll know it was right:** B1+ planners raise immediately if run without a BEV provider.
+**Interview soundbite:** "An empty BEV and a missing BEV mean different things, so the type says so."
+
+## D-010: B0 controller/planner starting parameters (Phase 1). To be tuned on the dev subset only
+**Context:** B0 needs values before any measurement; every parameter choice is recorded.
+**Decision (starting values, `configs/b0.yaml`):** look-ahead L_d = clip(0.8 s · v, 4 m, 20 m); speed cap = posted limit, hard max 20 m/s (72 km/h), 8.33 m/s if unknown; curve speed v ≤ √(a_lat/|κ|) with a_lat = 2.0 m/s²; backward-pass deceleration 2.5 m/s²; PID kp = 0.25, ki = 0.05, kd = 0.02 (derivative on measurement), integral cap 0.3, throttle ≤ 0.75, brake dead-band 0.05; curvature smoothing 5 m.
+**Why:** standard textbook ranges: 0.8 s look-ahead ≈ typical pure pursuit time-headway; 2 m/s² ≈ comfortable lateral acceleration (~0.2 g); 2.5 m/s² ≈ comfortable braking. Hard cap 72 km/h because Bench2Drive's Town12/13 include highway-ish roads where an uncapped limit could exceed what a 20 Hz pure pursuit tracks well.
+**Trade-offs / risks:** untested in closed loop. Every change after measurement gets a new entry with before/after numbers.
+**How we'll know it was right:** B0 on the dev subset: mean |CTE| and lane-invasion counts reasonable; no oscillation in the steer trace.
+**Interview soundbite:** "I started from physically motivated defaults (comfortable g-levels, a time-headway look-ahead) and only tuned them on a dev subset, never on the evaluation routes."
+
+## D-011: Vehicle geometry from shift-invariant wheel differences (rear axle = −L/2) (Phase 1)
+**Context:** the agent reads wheelbase, rear-axle offset and max steer from `get_physics_control().wheels`. On Dev10 route 2091 (Town12) the read failed the plausibility check every tick: the actor was at (2773.27, 1633.80) but the rear axle was reported at (−226.72, 635.19), i.e. the physics frame was shifted by **exactly (3000, 1000) m** (diagnostic `frame_shift_m` = 3162.3 = √(3000² + 1000²)). A standalone spawn on Town12 did *not* reproduce it, because large-map streaming/rebasing follows the actor with `role_name="hero"` and the diagnostic car didn't have it. (Lesson: reproduce the exact conditions before rejecting a hypothesis.)
+**Options considered:** (a) direct offset `dot(rear_axle − actor_location, forward)`, which breaks under rebasing; (b) estimate and subtract the shift; (c) use only wheel *differences*: wheelbase = |front − rear|, rear offset = −L/2 (actor origin assumed at the axle midpoint); (d) hard-code the MKZ's values.
+**Decision:** (c), with config fallback after 20 ticks of implausible reads, and the raw first-tick values logged in each route summary.
+**Why:** differences cancel any frame shift, and one formula on every map keeps geometry identical across experiments. Error of the midpoint assumption measured on Town03 (no rebasing): true −1.379 m vs −L/2 = −1.430 m, **5 cm**, negligible for pure pursuit with L_d ≥ 4 m.
+**Trade-offs / risks:** assumes the actor origin is near the axle midpoint (true for the MKZ; re-check if the ego blueprint changes).
+**How we'll know it was right:** both wiring routes (Town03, Town12) now read L = 2.86 m, rear −1.43 m, δ_max = 70° at tick 0; `source` in every summary JSON says `carla@tick0`.
+**Interview soundbite:** "On CARLA's large maps the physics API reports wheel positions in a rebased frame, kilometres off. I caught it because a sanity check failed on one town only, proved it with a round-number offset, and switched to quantities that are invariant to the shift."
+

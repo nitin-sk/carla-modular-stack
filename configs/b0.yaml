@@ -1,0 +1,37 @@
+# B0: route following only (no BEV, no planner, no safety), pure pursuit + PID.
+# Every value here is a starting point; changes after measurement go in docs/DECISIONS.md.
+name: b0
+seed: 0
+
+bev:
+  type: none
+
+planner:
+  type: route_follow
+  params:
+    horizon_m: 60.0
+    v_max: 8.33          # m/s (30 km/h) when no speed limit is known
+    v_hard_max: 20.0     # m/s (72 km/h) absolute cap
+    use_speed_limit: true
+    a_lat_max: 2.0       # m/s^2
+    a_dec: 2.5           # m/s^2
+
+safety:
+  type: none
+
+controller:
+  type: pp_pid
+  params:
+    lookahead_gain: 0.8  # s
+    lookahead_min: 4.0   # m
+    lookahead_max: 20.0  # m
+    throttle_max: 0.75
+    pid: {kp: 0.25, ki: 0.05, kd: 0.02, i_limit: 0.3}
+
+# Used only if the geometry read from CARLA's physics control looks implausible.
+vehicle_fallback:
+  wheelbase: 2.9         # m (Lincoln MKZ, the leaderboard's ego)
+  rear_offset: -1.4      # m
+  max_steer_deg: 70.0
+
+log_every_tick: true

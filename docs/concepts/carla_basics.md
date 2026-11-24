@@ -103,6 +103,9 @@ which is why only the *ego's* blindness produced collisions in hello_drive.
   route with junctions. Size timeouts from route length ÷ realistic average speed.
 - ✱ **`BasicAgent` isn't "route following only".** By default it brakes for lead vehicles
   and red lights. With those disabled (`--blind`) it hit 9 cars over 2.9 km.
+- ✱ **Large maps (Town12/13) rebase the physics frame.** With a `hero` actor, `get_physics_control()` wheel
+  positions came back shifted by exactly (3000, 1000) m from `get_transform()`. Use only differences
+  between wheel positions (D-011). Diagnostics must spawn with `role_name="hero"` to reproduce it.
 - **Spawned actors appear only after a tick** in sync mode (`apply_batch_sync(..., True)`).
 - **Server left in sync mode** → frozen server. Restore settings in `finally`.
 - **Left-handed frame** → sign errors in steering and lateral offsets.

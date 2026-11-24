@@ -46,6 +46,7 @@ fi
   echo "bench2drive_local_diff: $(git -C "$B2D_ROOT" diff --shortstat) (expected: py3.10 getchildren patch only, D-006)"
   echo "routes: $ROUTES"; echo "subset: ${SUBSET:-all}"; echo "agent: $AGENT"; echo "config: ${CONFIG:-none}"
   echo "track: $TRACK"; echo "tm_seed: $SEED"
+  echo "extra_pythonpath: ${EXTRA_PYTHONPATH:-none}  (non-'none' = debugging/injection run, NOT a reportable result)"
   echo "carla: $(cat "$CARLA_ROOT/VERSION" 2>/dev/null | head -1)"
   echo "driver: $(nvidia-smi --query-gpu=driver_version --format=csv,noheader)"
   echo "python: $(python --version 2>&1)"
@@ -58,7 +59,7 @@ sleep 2
 
 export CARLA_ROOT
 export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json
-export PYTHONPATH="$CARLA_ROOT/PythonAPI/carla:$B2D_ROOT/leaderboard:$B2D_ROOT/scenario_runner:$REPO"
+export PYTHONPATH="${EXTRA_PYTHONPATH:+$EXTRA_PYTHONPATH:}$CARLA_ROOT/PythonAPI/carla:$B2D_ROOT/leaderboard:$B2D_ROOT/scenario_runner:$REPO"
 export SCENARIO_RUNNER_ROOT="$B2D_ROOT/scenario_runner" LEADERBOARD_ROOT="$B2D_ROOT/leaderboard"
 export IS_BENCH2DRIVE=True SAVE_PATH="$OUT/agent_out"
 export B2D_RESULTS_DIR="$OUT"
