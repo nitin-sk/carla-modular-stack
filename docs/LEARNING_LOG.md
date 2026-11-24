@@ -7,3 +7,10 @@
 - **Open questions:** run-to-run jitter (±0.1 s) means runs aren't bit-exact; does Bench2Drive's leaderboard code run on py3.10? `glxinfo`/`vulkaninfo` still to install (sudo).
 - **Next:** Phase 1: clone Bench2Drive, read the leaderboard agent API, summarise the lifecycle.
 
+## 2026-11-24: Phase 1 (evaluation tooling, B0 on dev)
+- **Built:** frozen dev20 subset; official-parity analyze.py (all/held-out/dev, privileged labels, missing vs not-run); seeds = TM + scenario RNG (seed 0 = official); run_matrix with crash-resume, finalization (manifest + read-only), scratch policy; baselines.json tagged by route file; comfort metrics; recorder-based control check; pure_pursuit_steer (exercise skipped).
+- **Ran:** B0 on dev, 3 seeds (64 min): DS 54.90 ± 1.75, SR 23.3 %, RC 90.4 % (privileged; dev only).
+- **Learned:** Bench2Drive has two different 220-route files; its seed only controls the Traffic Manager; the leaderboard piles '+save_name' suffixes per route; large maps rebase physics frames; a blind route follower still scores ~55 DS on dev because DS rewards completion; Bench2DriveZoo's PID controller (not the evaluator) overrides baselines' steering.
+- **Open:** re-analysis location for finalized runs; crash policy (route 24906 crashed CARLA 2/3 seeds while loading after Town04); evaluator --timeout 600 → 120 s?; seed allocation for the full matrix.
+- **Next:** Nitin's decisions above → Phase 1 gate (B0 on dev is the acceptance run) → Phase 2.
+
