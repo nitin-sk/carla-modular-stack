@@ -100,3 +100,14 @@ Each entry records a choice between real alternatives. Format: context, options 
 **How we'll know it was right:** both wiring routes (Town03, Town12) now read L = 2.86 m, rear −1.43 m, δ_max = 70° at tick 0; `source` in every summary JSON says `carla@tick0`.
 **Interview soundbite:** "On CARLA's large maps the physics API reports wheel positions in a rebased frame, kilometres off. I caught it because a sanity check failed on one town only, proved it with a round-number offset, and switched to quantities that are invariant to the shift."
 
+## D-012: Frozen 20-route dev subset of the v0.0.4 eval set; report on all 220 and on the 200 held out (Phase 1)
+**Context:** tuning on the full 220 evaluation routes would overfit the very routes we report on. Nitin asked for scenario + town diversity, a list committed before any run and never changed, and results on both the full set and the routes outside the dev subset.
+**Options considered:** (a) Bench2Drive's Dev10 (10 routes picked by the DriveTransformer authors); (b) random 20; (c) a deterministic greedy selection with ability targets, town caps and minimum quotas.
+**Decision:** (c) → `eval/dev20.json` (ids sha256 `b1819d2a…136fc`), made by `eval/make_dev_subset.py` (seed 0). Constraints: 20 distinct scenario types; ability targets Overtaking/Merging/Emergency_Brake/Traffic_Signs ≥ 4, Give_Way ≥ 2 (only 2 types exist); Town12 = 6, Town13 = 3 (min quota = cap), other towns ≤ 2.
+**Result:** 20/42 scenario types, 10/12 towns (missing Town01/02, 3 of 220 routes), abilities Merging 7, Traffic_Signs 8, Emergency_Brake 5, Overtaking 5, Give_Way 2. Ids: 334,6673,10791,11658,18868,22983,23469,24519,24906,25134,25538,25613,25727,26023,26370,26828,26872,34183,34436,36792.
+**Why:** (a) is only 10 routes and covers 10 types; (b) would mostly draw Town12 and miss abilities. A first draft of (c) without minimum quotas gave only 2 + 2 large-map routes (20 % vs 78 % of the eval set), so quotas were added **before** anything was committed or run.
+**Trade-offs / risks:** 20 routes × 1 run is noisy, so tuning decisions should use clear differences, not 1–2 DS points. Large maps are under-represented relative to the eval set (45 % vs 78 %) on purpose, for diversity.
+**Rules:** never edited (guarded by `tests/test_dev_subset.py` hash check); all tuning only on these ids; `eval/analyze.py` reports all-220, held-out-200 and dev-20 side by side.
+**How we'll know it was right:** dev-20 vs held-out-200 gap stays small after tuning (a large gap = overfitting).
+**Interview soundbite:** "I froze a 20-route tuning subset before running anything, hash-checked in the tests, and always report the 200 held-out routes next to the full set, so you can see whether tuning overfitted."
+

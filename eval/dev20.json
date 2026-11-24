@@ -1,0 +1,195 @@
+{
+  "description": "Frozen 20-route dev subset of bench2drive_0.0.4_val.xml. ALL tuning uses only these.",
+  "source_routes": "leaderboard/data/bench2drive_0.0.4_val.xml",
+  "selection": {
+    "seed": 0,
+    "ability_target": {
+      "Overtaking": 4,
+      "Merging": 4,
+      "Emergency_Brake": 4,
+      "Give_Way": 2,
+      "Traffic_Signs": 4
+    },
+    "town_cap": {
+      "Town12": 6,
+      "Town13": 3
+    },
+    "town_min": {
+      "Town12": 6,
+      "Town13": 3
+    },
+    "default_town_cap": 2,
+    "script": "eval/make_dev_subset.py"
+  },
+  "ids_sha256": "b1819d2afabc7b57c65cdccb043f47adf5d54046be1f708e383c9cb7f73136fc",
+  "subset": "334,6673,10791,11658,18868,22983,23469,24519,24906,25134,25538,25613,25727,26023,26370,26828,26872,34183,34436,36792",
+  "routes": [
+    {
+      "id": "334",
+      "town": "Town07",
+      "scenario": "SignalizedJunctionLeftTurn",
+      "abilities": [
+        "Merging",
+        "Traffic_Signs"
+      ]
+    },
+    {
+      "id": "6673",
+      "town": "Town12",
+      "scenario": "OppositeVehicleRunningRedLight",
+      "abilities": [
+        "Emergency_Brake",
+        "Traffic_Signs"
+      ]
+    },
+    {
+      "id": "10791",
+      "town": "Town12",
+      "scenario": "VehicleTurningRoutePedestrian",
+      "abilities": [
+        "Emergency_Brake",
+        "Traffic_Signs"
+      ]
+    },
+    {
+      "id": "11658",
+      "town": "Town12",
+      "scenario": "EnterActorFlow",
+      "abilities": [
+        "Merging",
+        "Traffic_Signs"
+      ]
+    },
+    {
+      "id": "18868",
+      "town": "Town12",
+      "scenario": "ConstructionObstacle",
+      "abilities": [
+        "Overtaking"
+      ]
+    },
+    {
+      "id": "22983",
+      "town": "Town12",
+      "scenario": "HardBreakRoute",
+      "abilities": [
+        "Emergency_Brake"
+      ]
+    },
+    {
+      "id": "23469",
+      "town": "Town12",
+      "scenario": "ControlLoss",
+      "abilities": [
+        "Emergency_Brake"
+      ]
+    },
+    {
+      "id": "24519",
+      "town": "Town05",
+      "scenario": "ParkingCrossingPedestrian",
+      "abilities": [
+        "Emergency_Brake"
+      ]
+    },
+    {
+      "id": "24906",
+      "town": "Town03",
+      "scenario": "Accident",
+      "abilities": [
+        "Overtaking"
+      ]
+    },
+    {
+      "id": "25134",
+      "town": "Town10HD",
+      "scenario": "T_Junction",
+      "abilities": [
+        "Traffic_Signs"
+      ]
+    },
+    {
+      "id": "25538",
+      "town": "Town04",
+      "scenario": "YieldToEmergencyVehicle",
+      "abilities": [
+        "Give_Way"
+      ]
+    },
+    {
+      "id": "25613",
+      "town": "Town11",
+      "scenario": "HazardAtSideLaneTwoWays",
+      "abilities": [
+        "Overtaking"
+      ]
+    },
+    {
+      "id": "25727",
+      "town": "Town04",
+      "scenario": "AccidentTwoWays",
+      "abilities": [
+        "Overtaking"
+      ]
+    },
+    {
+      "id": "26023",
+      "town": "Town06",
+      "scenario": "MergerIntoSlowTraffic",
+      "abilities": [
+        "Merging"
+      ]
+    },
+    {
+      "id": "26370",
+      "town": "Town15",
+      "scenario": "VehicleOpensDoorTwoWays",
+      "abilities": [
+        "Overtaking"
+      ]
+    },
+    {
+      "id": "26828",
+      "town": "Town15",
+      "scenario": "InvadingTurn",
+      "abilities": [
+        "Give_Way"
+      ]
+    },
+    {
+      "id": "26872",
+      "town": "Town11",
+      "scenario": "NonSignalizedJunctionLeftTurn",
+      "abilities": [
+        "Merging",
+        "Traffic_Signs"
+      ]
+    },
+    {
+      "id": "34183",
+      "town": "Town13",
+      "scenario": "NonSignalizedJunctionLeftTurnEnterFlow",
+      "abilities": [
+        "Merging",
+        "Traffic_Signs"
+      ]
+    },
+    {
+      "id": "34436",
+      "town": "Town13",
+      "scenario": "SignalizedJunctionLeftTurnEnterFlow",
+      "abilities": [
+        "Merging",
+        "Traffic_Signs"
+      ]
+    },
+    {
+      "id": "36792",
+      "town": "Town13",
+      "scenario": "MergerIntoSlowTrafficV2",
+      "abilities": [
+        "Merging"
+      ]
+    }
+  ]
+}
