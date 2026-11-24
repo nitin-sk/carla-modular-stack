@@ -12,7 +12,8 @@
 #   all      all 220
 #   ids:a,b  an explicit list (debugging / re-running specific routes; never for reported results)
 #
-# Seeds: --seed k sets the Traffic Manager seed only; Bench2Drive fixes the scenario RNG at 2000 (D-016).
+# Seeds: seed k -> Traffic Manager seed k AND scenario RNG 2000+k (D-016). Seed 0 = the official protocol and is
+# reported on its own; mean ± spread over seeds is the robustness number.
 #
 # Usage:
 #   eval/run_matrix.sh --name b0_dev --config configs/b0.yaml --set dev --seeds "0 1 2"

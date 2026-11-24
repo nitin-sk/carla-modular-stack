@@ -108,8 +108,9 @@ D-019 requires; not quoted here so they don't go stale).
   1.11× realtime, vs about 13× for hello_drive with no cameras.
 - **Missing routes score 0** in `merge_route_json.py`: a crashed run silently tanks the mean.
 - **`--resume=True`** continues from `results.json`. Delete the folder to rerun from scratch.
-- ✱ **A "seed" only seeds the Traffic Manager.** Scenario randomness uses `CarlaDataProvider._rng`, fixed at
-  2000 and reset before every route (D-016). Say exactly what your error bars vary.
+- ✱ **The evaluator's seed only seeds the Traffic Manager.** Scenario randomness uses `CarlaDataProvider._rng`,
+  fixed at 2000 and reset before every route. Our seed k also sets it to 2000 + k (`eval/run_evaluator.py`);
+  seed 0 = official protocol (D-016). Say exactly what your error bars vary.
 - ✱ **Seeds can't be pooled in one analysis** (same route id repeats). Analyse per seed, then aggregate
   (`eval/aggregate_seeds.py`).
 - **Route deviation and blocked end the route**: RC freezes at that point.

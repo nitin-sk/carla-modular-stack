@@ -11,8 +11,10 @@ metric and subset: mean, sample std (ddof = 1), min–max, and every per-seed va
 A subset is aggregated only if EVERY seed covered it completely; otherwise it's shown as
 "not run"/"incomplete". So a dev-only run never produces a fake all-220 number padded with zeros.
 
-Seed semantics (D-016): see each seed's provenance.txt. With Bench2Drive's evaluator a seed sets the
-Traffic Manager seed only; the scenario RNG is fixed at 2000 by Bench2Drive.
+Seed semantics (D-016): seed k → Traffic Manager seed k and scenario RNG 2000 + k (applied by
+eval/run_evaluator.py and recorded in each seed's provenance.txt as `scenario_rng_applied`).
+Seed 0 is exactly the official protocol, so it gets its own table ("official protocol"); mean ± spread
+over seeds is the robustness number.
 """
 
 from __future__ import annotations
@@ -63,7 +65,7 @@ def read_seed_semantics(seed_dir: Path) -> dict[str, str]:
     p = seed_dir / "provenance.txt"
     out = {}
     if p.exists():
-        for key in ("tm_seed", "scenario_rng"):
+        for key in ("tm_seed", "scenario_rng_applied"):
             m = re.findall(rf"^{key}: (.*)$", p.read_text(), flags=re.MULTILINE)
             if m:
                 out[key] = m[-1].strip()  # last attempt (provenance is appended per attempt)
@@ -108,29 +110,43 @@ def aggregate(run_dir: Path) -> dict:
 
 
 def to_markdown(agg: dict) -> str:
-
+    subs = agg["subsets"]
     lines = [f'Run: **{agg["run"] or "unknown"}**, seeds: {", ".join(agg["seeds"])}  ',
              agg["privileged_label"] + "  ",
              "Seed semantics: " + "; ".join(f"{s}: " + ", ".join(f"{k}={v}" for k, v in sorted(d.items()))
-                                            for s, d in agg["seed_semantics"].items()),
-             "", "Cells: mean ± std [min–max] over seeds.", ""]
-    subs = agg["subsets"]
-    lines.append("| Metric | " + " | ".join(f'{s.capitalize()} ({subs[s]["n_routes"]})' for s in SUBSETS) + " |")
-    lines.append("|---|" + "---:|" * len(SUBSETS))
+                                            for s, d in agg["seed_semantics"].items())]
+    header = ["| Metric | " + " | ".join(f'{s.capitalize()} ({subs[s]["n_routes"]})' for s in SUBSETS) + " |",
+              "|---|" + "---:|" * len(SUBSETS)]
 
-    def cell(sub: str, path: tuple[str, ...], scale: float, nd: int) -> str:
+    def status_text(e: dict) -> str:
+        if e["status"] == "incomplete":
+            return f'incomplete ({e["seeds_complete"]}/{e["n_seeds"]} seeds complete)'
+        return "not run"
+
+    def seed0_cell(sub: str, path: tuple[str, ...], scale: float, nd: int) -> str:
         e = subs[sub]
         if e["status"] != "ok":
-            return f'{e["status"]} ({e["seeds_complete"]}/{e["n_seeds"]} seeds complete)' if e["status"] == "incomplete" \
-                else "not run"
+            return status_text(e)
+        m = e["metrics"].get(".".join(path))
+        if m is None:
+            return "TBD"
+        return f'{scale * m["values"][agg["seeds"].index("seed0")]:.{nd}f}'
+
+    def spread_cell(sub: str, path: tuple[str, ...], scale: float, nd: int) -> str:
+        e = subs[sub]
+        if e["status"] != "ok":
+            return status_text(e)
         m = e["metrics"].get(".".join(path))
         if m is None:
             return "TBD"
         sd = "n/a" if m["std"] is None else f'{scale * m["std"]:.{nd}f}'
         return f'{scale * m["mean"]:.{nd}f} ± {sd} [{scale * m["min"]:.{nd}f}–{scale * m["max"]:.{nd}f}]'
 
-    for path, label, scale, nd in METRICS:
-        lines.append(f"| {label} | " + " | ".join(cell(s, path, scale, nd) for s in SUBSETS) + " |")
+    if "seed0" in agg["seeds"]:
+        lines += ["", "### Official protocol (seed 0: TM seed 0, scenario RNG 2000)", "", *header]
+        lines += [f"| {lab} | " + " | ".join(seed0_cell(s, p, sc, nd) for s in SUBSETS) + " |" for p, lab, sc, nd in METRICS]
+    lines += ["", f'### Robustness over {len(agg["seeds"])} seeds: mean ± std [min–max]', "", *header]
+    lines += [f"| {lab} | " + " | ".join(spread_cell(s, p, sc, nd) for s in SUBSETS) + " |" for p, lab, sc, nd in METRICS]
     return "\n".join(lines)
 
 

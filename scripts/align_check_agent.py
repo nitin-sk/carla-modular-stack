@@ -174,6 +174,11 @@ class AlignCheckAgent(AutonomousAgent):
             wp = cmap.get_waypoint(loc, project_to_road=True, lane_type=carla.LaneType.Any)
             wk.append(float(np.linalg.norm(_xy(wp.transform.location) - _xy(loc))))
         s["walkers_to_lane_m"] = _stats(wk)
+        # Scenario fingerprint (D-016 check): what was spawned where. Same scenario seed ⇒ same blueprints.
+        s["INFO_fingerprint"] = sorted(
+            f"{a.type_id}@{round(a.get_location().x)},{round(a.get_location().y)}"
+            for a in list(world.get_actors().filter("vehicle.*")) + list(world.get_actors().filter("walker.pedestrian.*"))
+            if a.id != hero.id)
         return s
 
     def _xml_keypoints(self) -> np.ndarray | None:

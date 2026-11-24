@@ -18,7 +18,7 @@ def make_seed(run: Path, k: int, recs: list[dict], tm_seed: int):
     d = run / f"seed{k}"
     write_results(d, recs)
     shutil.copy(ROOT / "configs/b0.yaml", d / "b0.yaml")
-    (d / "provenance.txt").write_text(f"tm_seed: {tm_seed}\nscenario_rng: 2000 (fixed by Bench2Drive)\n")
+    (d / "provenance.txt").write_text(f"tm_seed: {tm_seed}\nscenario_rng_applied: {2000 + tm_seed} (eval/run_evaluator.py)\n")
     (d / "analysis.json").write_text(json.dumps(analyze([d])))
 
 
@@ -36,7 +36,11 @@ def test_mean_std_range_over_full_seeds(tmp_path):
     assert m["min"] == min(ds) and m["max"] == max(ds)
     assert agg["privileged"] == ["gt_ego_pose", "dense_route", "speed_limit"]
     md = to_markdown(agg)
-    assert "PRIVILEGED" in md and "tm_seed=0" in md and "scenario_rng=2000" in md
+    assert "PRIVILEGED" in md and "tm_seed=0" in md and "scenario_rng_applied=2000" in md
+    assert "scenario_rng_applied=2002" in md
+    # Seed-0 table shows exactly seed 0's own number (the official-protocol run):
+    off = md.split("### Official protocol")[1].split("### Robustness")[0]
+    assert f"| **Driving Score** | {ds[0]:.2f} |" in off
 
 
 def test_dev_only_run_does_not_fake_full_set_numbers(tmp_path):
