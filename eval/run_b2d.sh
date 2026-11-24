@@ -43,20 +43,27 @@ if grep -q "getchildren()" "$B2D_ROOT/leaderboard/leaderboard/utils/route_parser
   echo "Bench2Drive not patched for py3.10. Run eval/patch_b2d.sh first."; exit 1
 fi
 
-# ---- provenance
+# ---- provenance (appended per attempt: run_matrix.sh resumes after CARLA crashes)
 {
+  echo "=== attempt started $(date -Is) ==="
   echo "date: $(date -Is)"
   echo "git_commit: $(git -C "$REPO" rev-parse HEAD 2>/dev/null)$(git -C "$REPO" diff --quiet 2>/dev/null || echo ' (dirty)')"
   echo "bench2drive_commit: $(git -C "$B2D_ROOT" rev-parse HEAD)"
   echo "bench2drive_local_diff: $(git -C "$B2D_ROOT" diff --shortstat) (expected: py3.10 getchildren patch only, D-006)"
   echo "routes: $ROUTES"; echo "subset: ${SUBSET:-all}"; echo "agent: $AGENT"; echo "config: ${CONFIG:-none}"
   echo "track: $TRACK"; echo "tm_seed: $SEED"
+  echo "scenario_rng: 2000 (fixed by Bench2Drive's CarlaDataProvider; not varied by --seed, D-016)"
   echo "extra_pythonpath: ${EXTRA_PYTHONPATH:-none}  (non-'none' = debugging/injection run, NOT a reportable result)"
   echo "carla: $(cat "$CARLA_ROOT/VERSION" 2>/dev/null | head -1)"
   echo "driver: $(nvidia-smi --query-gpu=driver_version --format=csv,noheader)"
   echo "python: $(python --version 2>&1)"
-} > "$OUT/provenance.txt"
-[ -n "$CONFIG" ] && cp "$CONFIG" "$OUT/"
+} >> "$OUT/provenance.txt"
+if [ -n "$CONFIG" ]; then
+  # Same config on every attempt; refuse to resume a folder with a different one.
+  dst="$OUT/$(basename "$CONFIG")"
+  if [ -f "$dst" ] && ! cmp -s "$CONFIG" "$dst"; then echo "config differs from $dst (resume with a changed config?)"; exit 2; fi
+  cp "$CONFIG" "$dst"
+fi
 
 # ---- clean up stale servers on OUR port only (Bench2Drive's clean_carla.sh kills every CARLA)
 pkill -f "carla-rpc-port=${PORT}( |$)" 2>/dev/null || true
@@ -77,7 +84,7 @@ python leaderboard/leaderboard/leaderboard_evaluator.py \
   --agent="$AGENT" --agent-config="${CONFIG:-none}" --debug=0 --resume=True \
   --port="$PORT" --traffic-manager-port="$TM_PORT" --traffic-manager-seed="$SEED" --gpu-rank=0 \
   --record="$OUT/recorder" \
-  2>&1 | tee "$OUT/evaluator.log"
+  2>&1 | tee -a "$OUT/evaluator.log"
 rc=${PIPESTATUS[0]}
 set -e
 

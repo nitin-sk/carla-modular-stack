@@ -28,6 +28,8 @@ from leaderboard.autoagents.autonomous_agent import AutonomousAgent
 from leaderboard.autoagents.autonomous_agent import Track as LBTrack
 from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 
+from core.config import parse_agent_config_arg
+
 SAMPLE_TICKS = (1, 20, 100, 400, 1000)  # background traffic keeps spawning/moving, so look several times
 TH = {  # [m]
     "ego_vs_route_start": 2.0,  # leaderboard spawns the ego at route[0]
@@ -73,7 +75,7 @@ class AlignCheckAgent(AutonomousAgent):
 
     def setup(self, path_to_conf_file):
         self.track = LBTrack.SENSORS
-        _, _, self.save_name = path_to_conf_file.partition("+")
+        _, self.save_name = parse_agent_config_arg(path_to_conf_file)  # suffixes pile up per route
         self.route_id = self.save_name.split("_")[1] if self.save_name else "unknown"
         self.out = Path(os.environ.get("B2D_RESULTS_DIR", "agent_logs"))
         self.samples: list[dict] = []

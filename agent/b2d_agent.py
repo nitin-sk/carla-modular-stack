@@ -26,7 +26,7 @@ from leaderboard.autoagents.autonomous_agent import (
 from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 
 from control.pp_pid import PPPIDConfig, PurePursuitPID, VehicleGeometry
-from core.config import AgentConfig, build_params, load_config
+from core.config import AgentConfig, build_params, load_config, parse_agent_config_arg
 from core.logging import TickLogger, write_summary
 from core.types import Control, EgoState, Route
 from planning.route import build_route
@@ -89,8 +89,8 @@ class ModularAgent(AutonomousAgent):
 
     def setup(self, path_to_conf_file: str):
         self.track = LBTrack.SENSORS
-        # The evaluator appends "+<save_name>" to whatever we passed as --agent-config.
-        conf_path, _, save_name = path_to_conf_file.partition("+")
+        # The evaluator appends "+<save_name>" for EVERY route (they pile up); see parse_agent_config_arg.
+        conf_path, save_name = parse_agent_config_arg(path_to_conf_file)
         if not conf_path or conf_path == "none":
             raise ValueError("ModularAgent needs a YAML config (eval/run_b2d.sh --config configs/b0.yaml)")
         self.cfg: AgentConfig = load_config(conf_path)

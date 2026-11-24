@@ -32,7 +32,12 @@ for each route in routes.xml:
 
 **Gotchas we found by reading the code (not in the README):**
 1. `set_global_plan` runs **before** `setup`, so don't depend on config there.
-2. `setup()` receives `"<your config path>+<save_name>"`. Split on `+` before opening the file.
+2. ✱ `setup()` receives `"<your config path>+<save_name>"`, and the suffix **piles up**: the evaluator does
+   `args.agent_config += '+' + save_name` on every route and never resets it, so route k gets
+   `"<config>+<save_1>+…+<save_k>"`. Config = first segment, current route = **last** segment
+   (`core/config.py::parse_agent_config_arg`). We first took "everything after the first `+`", so every
+   route after the first reused route 1's name (tick logs, alignment reports). Caught by the
+   run_matrix plumbing test.
 3. The base `set_global_plan` **downsamples** the route with `downsample_route(route, 50)`:
    it keeps a point roughly every **50 m**, plus every road-option change (junction entry/exit,
    lane change). A pure pursuit controller with ~5–10 m look-ahead needs a dense path, so we
@@ -91,7 +96,9 @@ D-019 requires; not quoted here so they don't go stale).
 | Launch evaluator with our env (py3.10, NVIDIA ICD, provenance) | `eval/run_b2d.sh` |
 | py3.10 compatibility patch | `eval/patch_b2d.sh` (D-006) |
 | Our agent (lifecycle above) | `agent/b2d_agent.py` (next) |
-| Parse `results.json` → table | `eval/analyze.py` (next) |
+| Official-parity metrics on all / held-out / dev (+ privileged label) | `eval/analyze.py` (D-012, D-015) |
+| Seeds → per-seed analysis → mean ± std [min–max] | `eval/run_matrix.sh`, `eval/aggregate_seeds.py` (D-016) |
+| Frozen dev subset | `eval/dev20.json`, `eval/make_dev_subset.py` (D-012) |
 
 ## Common pitfalls (✱ = we hit it)
 
@@ -101,6 +108,10 @@ D-019 requires; not quoted here so they don't go stale).
   1.11× realtime, vs about 13× for hello_drive with no cameras.
 - **Missing routes score 0** in `merge_route_json.py`: a crashed run silently tanks the mean.
 - **`--resume=True`** continues from `results.json`. Delete the folder to rerun from scratch.
+- ✱ **A "seed" only seeds the Traffic Manager.** Scenario randomness uses `CarlaDataProvider._rng`, fixed at
+  2000 and reset before every route (D-016). Say exactly what your error bars vary.
+- ✱ **Seeds can't be pooled in one analysis** (same route id repeats). Analyse per seed, then aggregate
+  (`eval/aggregate_seeds.py`).
 - **Route deviation and blocked end the route**: RC freezes at that point.
 
 ## Explain it in 60 seconds

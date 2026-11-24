@@ -3,6 +3,10 @@
 name: b0
 seed: 0
 
+# Simulator-truth inputs this run uses (required; printed on every results table, D-008/D-015).
+# B0 has no BEV at all: it only follows the route using the exact ego pose.
+privileged: [gt_ego_pose, dense_route, speed_limit]
+
 bev:
   type: none
 

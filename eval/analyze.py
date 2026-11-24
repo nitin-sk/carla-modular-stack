@@ -33,6 +33,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from core.config import load_config, privileged_label
 from eval.b2d import EVAL_ROUTES, _ability_module, load_routes, official_ability_map
 
 DEV_FILE = Path(__file__).resolve().parent / "dev20.json"
@@ -55,7 +56,10 @@ def load_records(dirs: list[str | Path]) -> dict[str, dict]:
             for rec in json.loads(Path(f).read_text())["_checkpoint"]["records"]:
                 rid = route_id_of(rec)
                 if rid in out and out[rid] != rec:
-                    raise ValueError(f"route {rid} appears in several results files with different records ({f})")
+                    raise ValueError(
+                        f"route {rid} appears in several results files with different records ({f}). "
+                        "Multiple seeds/repetitions must be analysed one seed folder at a time and then "
+                        "combined with eval/aggregate_seeds.py (eval/run_matrix.sh does this).")
                 out[rid] = rec
     return out
 
@@ -121,6 +125,28 @@ class JunctionThresholds:
             raise RuntimeError(f"No junction found in route {route_id}")
         return float(count + JUNCTION_MARGIN) / len(wps)
 
+    def precompute_all(self) -> dict[str, float]:
+        """Thresholds for EVERY Traffic_Signs route, town by town (each map loaded once).
+
+        Large maps (Town11/12/13/15) are slow to load offline, so doing this once up front keeps
+        analysis fast and makes sure the large-map path has actually run (review note, D-016).
+        """
+        import time
+
+        ts = set(official_ability_map()["Traffic_Signs"])
+        todo = sorted((r for r in load_routes(self.xml) if r.scenario in ts and r.id not in self.cache),
+                      key=lambda r: (r.town, int(r.id)))
+        t_town, town = time.perf_counter(), None
+        for r in todo:
+            if r.town != town:
+                if town is not None:
+                    print(f"  {town}: done in {time.perf_counter() - t_town:.1f} s", flush=True)
+                town, t_town = r.town, time.perf_counter()
+            self.get(r.id)
+        if town is not None:
+            print(f"  {town}: done in {time.perf_counter() - t_town:.1f} s", flush=True)
+        return dict(self.cache)
+
 
 def ability_scores(rids: list[str], records: dict[str, dict], scenario_of: dict[str, str],
                    thresholds: JunctionThresholds) -> dict[str, float | None]:
@@ -177,6 +203,24 @@ def summarize(rids: list[str], records: dict, scenario_of: dict, thresholds: Jun
     }
 
 
+def load_privileged(dirs: list[str | Path]) -> tuple[str | None, list[str] | None]:
+    """Run name + privileged declaration from the config copy run_b2d.sh puts in each results folder.
+
+    All folders must agree. Folders without a config (e.g. diagnostics) give None → "UNKNOWN" label.
+    """
+    found: set[tuple[str, tuple[str, ...]]] = set()
+    for d in dirs:
+        for y in sorted(Path(d).glob("*.yaml")):
+            cfg = load_config(y)
+            found.add((cfg.name, tuple(cfg.privileged)))
+    if len(found) > 1:
+        raise ValueError(f"results folders use different configs/privilege declarations: {sorted(found)}")
+    if not found:
+        return None, None
+    name, priv = found.pop()
+    return name, list(priv)
+
+
 def analyze(dirs: list[str | Path], routes_xml: Path = EVAL_ROUTES, dev_file: Path = DEV_FILE) -> dict:
     routes = load_routes(routes_xml)
     all_ids = [r.id for r in routes]
@@ -191,7 +235,9 @@ def analyze(dirs: list[str | Path], routes_xml: Path = EVAL_ROUTES, dev_file: Pa
         "heldout": [r for r in all_ids if r not in dev],
         "dev": [r for r in all_ids if r in dev],
     }
-    return {"routes_xml": str(routes_xml), "result_dirs": [str(d) for d in dirs],
+    run_name, priv = load_privileged(dirs)
+    return {"run": run_name, "privileged": priv, "privileged_label": privileged_label(priv),
+            "routes_xml": str(routes_xml), "result_dirs": [str(d) for d in dirs],
             "ignored_extra_routes": extra,
             "subsets": {name: summarize(ids, records, scenario_of, th, cte) for name, ids in subsets.items()}}
 
@@ -205,8 +251,9 @@ def _fmt(v, pct=False, nd=2):
 def to_markdown(res: dict) -> str:
     s = res["subsets"]
     cols = [("all", "All"), ("heldout", "Held-out"), ("dev", "Dev")]
+    title = f'Run: **{res.get("run") or "unknown"}**  \n{res["privileged_label"]}'
     head = "| Metric | " + " | ".join(f'{t} ({s[k]["n_routes"]})' for k, t in cols) + " |"
-    lines = [head, "|---|" + "---:|" * len(cols)]
+    lines = [title, "", head, "|---|" + "---:|" * len(cols)]
 
     def row(name, f):
         lines.append(f"| {name} | " + " | ".join(f(s[k]) for k, _ in cols) + " |")
@@ -234,11 +281,20 @@ def to_markdown(res: dict) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("dirs", nargs="+")
+    ap.add_argument("dirs", nargs="*")
+    ap.add_argument("--precompute-thresholds", action="store_true",
+                    help="compute + cache the Traffic_Signs junction threshold for every TS route, then exit")
     ap.add_argument("--routes", default=str(EVAL_ROUTES))
     ap.add_argument("--dev", default=str(DEV_FILE))
     ap.add_argument("--out", default=None, help="write full JSON here (default: <first dir>/analysis.json)")
     args = ap.parse_args()
+    if args.precompute_thresholds:
+        th = JunctionThresholds(Path(args.routes))
+        allth = th.precompute_all()
+        print(f"{len(allth)} thresholds cached in {th.cache_path}")
+        return 0
+    if not args.dirs:
+        ap.error("give at least one results directory")
     res = analyze(args.dirs, Path(args.routes), Path(args.dev))
     out = Path(args.out or Path(args.dirs[0]) / "analysis.json")
     out.write_text(json.dumps(res, indent=2))

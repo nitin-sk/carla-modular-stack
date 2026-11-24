@@ -21,23 +21,19 @@ from eval.b2d import B2D_ROOT, EVAL_ROUTES, _ability_module, load_routes, offici
 INFRACTION_KEYS = ['collisions_layout', 'collisions_pedestrian', 'collisions_vehicle', 'min_speed_infractions',
                    'outside_route_lanes', 'red_light', 'route_dev', 'route_timeout', 'scenario_timeouts',
                    'stop_infraction', 'vehicle_blocked', 'yield_emergency_vehicle_infractions']
-LARGE_MAPS = {"Town11", "Town12", "Town13", "Town15"}  # offline map loading is slow; keep their TS routes successful
 
 
 def synth_records(n_keep: int | None = None, seed: int = 0) -> list[dict]:
     rng = random.Random(seed)
-    ts = set(official_ability_map()["Traffic_Signs"])
     routes = load_routes(EVAL_ROUTES)
     if n_keep is not None:
         routes = rng.sample(routes, n_keep)
     recs = []
     for i, r in enumerate(routes):
         inf = {k: [] for k in INFRACTION_KEYS}
-        force_ok = r.scenario in ts and r.town in LARGE_MAPS
-        rc = 100.0 if force_ok else rng.choice([100.0, 100.0, 73.5, 41.2, 12.0, 0.0])
-        if not force_ok:
-            for k in rng.sample(INFRACTION_KEYS, rng.choice([0, 0, 1, 2])):
-                inf[k] = [f"synthetic {k}"]
+        rc = rng.choice([100.0, 100.0, 73.5, 41.2, 12.0, 0.0])
+        for k in rng.sample(INFRACTION_KEYS, rng.choice([0, 0, 1, 2])):
+            inf[k] = [f"synthetic {k}"]
         if rng.random() < 0.3:
             inf["min_speed_infractions"] = ["ignored by the official tools"]
         pen = 1.0
@@ -105,3 +101,71 @@ def test_subsets_partition_and_heldout_denominator(tmp_path):
     # DS is additive over a partition when each part divides by its own size:
     assert s["all"]["driving_score"] * 220 == pytest.approx(
         s["heldout"]["driving_score"] * 200 + s["dev"]["driving_score"] * 20)
+
+
+def _failed_ts_file(tmp: Path, name: str, eps: float) -> tuple[Path, list[str]]:
+    """Every Traffic_Signs route FAILS with RC = threshold + eps (no stop/red-light), plus one successful
+    route per non-TS ability so the official tool has no empty ability (it divides by the count)."""
+    from eval.analyze import JunctionThresholds
+
+    th = JunctionThresholds(EVAL_ROUTES)
+    amap = official_ability_map()
+    ts = set(amap["Traffic_Signs"])
+    routes = load_routes(EVAL_ROUTES)
+    ts_routes = [r for r in routes if r.scenario in ts]
+    recs = []
+    for i, r in enumerate(ts_routes):
+        inf = {k: [] for k in INFRACTION_KEYS}
+        inf["collisions_vehicle"] = ["synthetic"]  # makes it a failure, but not a stop/red-light one
+        rc = 100.0 * (th.get(r.id) + eps)
+        recs.append({"index": i, "route_id": f"RouteScenario_{r.id}_rep0", "status": "Failed - Agent got blocked",
+                     "infractions": inf, "scores": {"score_route": rc, "score_penalty": 0.6, "score_composed": rc * 0.6},
+                     "meta": {"route_length": 100.0}})
+    for ability in ("Overtaking", "Give_Way"):
+        r = next(x for x in routes if x.scenario in amap[ability] and x.scenario not in ts)
+        recs.append({"index": len(recs), "route_id": f"RouteScenario_{r.id}_rep0", "status": "Perfect",
+                     "infractions": {k: [] for k in INFRACTION_KEYS},
+                     "scores": {"score_route": 100.0, "score_penalty": 1.0, "score_composed": 100.0},
+                     "meta": {"route_length": 100.0}})
+    return write_results(tmp / name, recs), [r.town for r in ts_routes]
+
+
+@pytest.mark.parametrize("eps,expected", [(1e-6, 1.0), (-1e-6, 0.0)])
+def test_every_cached_traffic_sign_threshold_matches_official_incl_large_maps(tmp_path, eps, expected):
+    """Review note: the partial-credit path must run on Town11/12/13/15 too. All 86 TS routes fail with RC a
+    hair above (→ all credited) or below (→ none) our cached threshold; the official tool recomputes every
+    threshold from scratch. Passing both cases pins every cached value to within 1e-6 of the official one."""
+    res_file, towns = _failed_ts_file(tmp_path, f"eps{eps}", eps)
+    assert {"Town11", "Town12", "Town13", "Town15"} <= set(towns)  # precondition: large maps are covered
+    _ability_module().main(Namespace(file=str(EVAL_ROUTES), result_file=str(res_file)))
+    off = json.loads(res_file.with_name("results_ability.json").read_text())
+    ours = analyze([res_file.parent])["subsets"]["all"]["abilities"]
+    assert off["Traffic_Signs"] == pytest.approx(expected, abs=1e-12)
+    assert ours["Traffic_Signs"] == pytest.approx(off["Traffic_Signs"], abs=1e-12)
+
+
+def test_privileged_label_from_config_copy(tmp_path):
+    import shutil
+
+    d = tmp_path / "run"
+    write_results(d, synth_records(10, seed=3))
+    no_cfg = analyze([d])
+    assert no_cfg["privileged"] is None and "UNKNOWN" in no_cfg["privileged_label"]
+    shutil.copy(Path(__file__).resolve().parents[1] / "configs/b0.yaml", d / "b0.yaml")
+    res = analyze([d])
+    assert res["run"] == "b0" and res["privileged"] == ["gt_ego_pose", "dense_route", "speed_limit"]
+    assert "PRIVILEGED" in res["privileged_label"] and "sensor-only" in res["privileged_label"]
+    from eval.analyze import to_markdown
+    assert to_markdown(res).splitlines()[1].startswith("**PRIVILEGED:**")  # label sits right under the title
+
+
+def test_config_without_privileged_declaration_is_rejected(tmp_path):
+    from core.config import load_config
+
+    p = tmp_path / "x.yaml"
+    p.write_text("name: x\nplanner: {type: route_follow}\n")
+    with pytest.raises(ValueError, match="privileged"):
+        load_config(p)
+    p.write_text("name: x\nprivileged: [gt_ego_pose]\nbev: {type: oracle}\n")
+    with pytest.raises(ValueError, match="oracle_bev"):
+        load_config(p)

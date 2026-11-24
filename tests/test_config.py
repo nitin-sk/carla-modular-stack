@@ -30,3 +30,14 @@ def test_missing_name_rejected(tmp_path):
     p.write_text("planner: {type: route_follow}\n")
     with pytest.raises(ValueError):
         load_config(p)
+
+
+def test_agent_config_arg_uses_last_save_name():
+    # The leaderboard appends "+<save_name>" for every route and never resets it.
+    from core.config import parse_agent_config_arg
+
+    assert parse_agent_config_arg("configs/b0.yaml") == ("configs/b0.yaml", "")
+    assert parse_agent_config_arg("configs/b0.yaml+RouteScenario_1_rep0_x") == ("configs/b0.yaml", "RouteScenario_1_rep0_x")
+    assert parse_agent_config_arg("cfg.yaml+RouteScenario_1_rep0_a+RouteScenario_2_rep0_b") == (
+        "cfg.yaml", "RouteScenario_2_rep0_b")
+    assert parse_agent_config_arg("none+RouteScenario_7_rep0_a+RouteScenario_9_rep0_b")[1].split("_")[1] == "9"

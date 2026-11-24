@@ -1,0 +1,66 @@
+"""Tests for eval/aggregate_seeds.py (per-seed analysis → mean ± spread)."""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from eval.aggregate_seeds import aggregate, to_markdown
+from eval.analyze import analyze
+from eval.b2d import load_routes
+from tests.test_analyze import synth_records, write_results
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def make_seed(run: Path, k: int, recs: list[dict], tm_seed: int):
+    d = run / f"seed{k}"
+    write_results(d, recs)
+    shutil.copy(ROOT / "configs/b0.yaml", d / "b0.yaml")
+    (d / "provenance.txt").write_text(f"tm_seed: {tm_seed}\nscenario_rng: 2000 (fixed by Bench2Drive)\n")
+    (d / "analysis.json").write_text(json.dumps(analyze([d])))
+
+
+def test_mean_std_range_over_full_seeds(tmp_path):
+    run = tmp_path / "b0"
+    for k in range(3):
+        make_seed(run, k, synth_records(None, seed=10 + k), tm_seed=k)
+    agg = aggregate(run)
+    ds = [json.loads((run / f"seed{k}/analysis.json").read_text())["subsets"]["all"]["driving_score"] for k in range(3)]
+    m = agg["subsets"]["all"]["metrics"]["driving_score"]
+    assert m["values"] == pytest.approx(ds)
+    assert m["mean"] == pytest.approx(sum(ds) / 3)
+    mu = sum(ds) / 3
+    assert m["std"] == pytest.approx((sum((x - mu) ** 2 for x in ds) / 2) ** 0.5)  # sample std, ddof = 1
+    assert m["min"] == min(ds) and m["max"] == max(ds)
+    assert agg["privileged"] == ["gt_ego_pose", "dense_route", "speed_limit"]
+    md = to_markdown(agg)
+    assert "PRIVILEGED" in md and "tm_seed=0" in md and "scenario_rng=2000" in md
+
+
+def test_dev_only_run_does_not_fake_full_set_numbers(tmp_path):
+    run = tmp_path / "b0_dev"
+    dev = set(json.loads((ROOT / "eval/dev20.json").read_text())["subset"].split(","))
+    for k in range(2):
+        recs = [r for r in synth_records(None, seed=20 + k) if r["route_id"].split("_")[1] in dev]
+        make_seed(run, k, recs, tm_seed=k)
+    agg = aggregate(run)
+    assert agg["subsets"]["dev"]["status"] == "ok"
+    assert agg["subsets"]["all"]["status"] == "incomplete"
+    assert agg["subsets"]["heldout"]["status"] == "not run"
+    assert "metrics" not in agg["subsets"]["all"]
+
+
+def test_seeds_must_agree_on_privilege(tmp_path):
+    run = tmp_path / "mixed"
+    make_seed(run, 0, synth_records(30, seed=1), tm_seed=0)
+    d = run / "seed1"
+    write_results(d, synth_records(30, seed=2))
+    (d / "analysis.json").write_text(json.dumps(analyze([d])))  # no config copy → privileged None
+    with pytest.raises(ValueError, match="disagree"):
+        aggregate(run)
+
+
+def test_route_count_sanity():
+    assert len(load_routes()) == 220
