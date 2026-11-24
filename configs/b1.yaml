@@ -22,7 +22,7 @@ planner:
     a_lat_max: 2.0
     a_dec: 2.5
     # cost weights v0 (planning/costs.py); tuned on dev only, every change logged in DECISIONS.md
-    weights: {lat_jerk: 0.05, lon_jerk: 0.02, offset: 2.0, speed: 1.0, proximity: 5.0, consistency: 0.5, lane_change: 5.0, oncoming: 20.0}
+    weights: {lat_jerk: 0.05, lon_jerk: 0.02, offset: 2.0, speed: 1.0, proximity: 5.0, consistency: 0.5, lane_change: 5.0, oncoming: 20.0, progress: 1.0}
 
 safety:
   type: none

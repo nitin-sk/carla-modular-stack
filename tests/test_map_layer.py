@@ -10,7 +10,7 @@ import pytest
 
 carla = pytest.importorskip("carla")
 
-from bev.map_layer import SS, MapLayer, _cover, build_segments
+from bev.map_layer import HEADING_WARP_FLAGS, SS, MapLayer, _cover, build_segments, heading_code
 from bev.rasterize import GridSpec, world_to_grid
 
 XODR = Path(os.environ.get("CARLA_ROOT", Path.home() / "av/carla")) / "CarlaUE4/Content/Carla/Maps/OpenDrive/Town05.xodr"
@@ -92,3 +92,25 @@ def test_one_fillpoly_call_over_overlapping_polygons_leaves_a_hole():
     polys = [np.array([[5, 5], [25, 5], [25, 25], [5, 25]], np.int32), np.array([[15, 15], [35, 15], [35, 35], [15, 35]], np.int32)]
     cv2.fillPoly(a, polys, 255)
     assert a[20, 20] == 0  # OpenCV's even-odd behaviour; if this ever changes, the workaround is harmless
+
+
+def test_heading_codes_wrap_around_and_are_warped_nearest():
+    # decode exactly as MapLayer.render's lookup table does: angle = (code − 1) / 253 · 2π
+    for yaw in (0.0, 0.01, -0.01, 2 * math.pi - 0.001, math.radians(359.5)):
+        angle = (heading_code(yaw) - 1) / 253 * 2 * math.pi
+        assert math.cos(angle - yaw) > math.cos(2 * math.pi / 253)  # within one code step (≈1.4°) of the truth
+    assert 1 <= heading_code(-0.01) <= 254 and 1 <= heading_code(0.0) <= 254  # never 0 (no lane) or 255 (junction)
+    assert HEADING_WARP_FLAGS & 0b111 == cv2.INTER_NEAREST  # interpolation bits: nearest, never linear
+
+
+@pytest.mark.parametrize("dyaw_deg", [-25, -5, 0, 5, 25])
+def test_own_lane_is_same_direction_on_a_road_heading_near_0_360_deg(town05, dyaw_deg):
+    """Wrap-around case: lane codes near 1 (≈0°) and 254 (≈359°) side by side; any blending would give ≈127 (180°)."""
+    m, ml = town05
+    w = min((w for w in m.generate_waypoints(5.0) if not w.is_junction),
+            key=lambda w: abs(((w.transform.rotation.yaw + 180) % 360) - 180))
+    assert abs(((w.transform.rotation.yaw + 180) % 360) - 180) < 2.0  # found a lane heading within 2° of 0°
+    t = w.transform
+    _, _, same = ml.render(t.location.x, t.location.y, math.radians(t.rotation.yaw + dyaw_deg))
+    row, col = int(SPEC.ego_row), int(SPEC.ego_col)
+    assert same[row - 4:row + 5, col - 1:col + 2].min() == 1.0  # ±2 m along the lane around the ego, own lane only

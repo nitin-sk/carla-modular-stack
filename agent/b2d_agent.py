@@ -42,7 +42,8 @@ DT = 0.05  # the leaderboard runs at 20 Hz
 
 BEV_PROVIDERS = {"oracle": (OracleBEV, OracleBEVConfig)}
 PLANNERS = {"route_follow": (RouteFollower, RouteFollowConfig), "lattice": (LatticePlanner, LatticeConfig)}
-TERMS = ("lat_jerk", "lon_jerk", "offset", "speed", "proximity", "consistency", "lane_change", "oncoming")
+TERMS = ("lat_jerk", "lon_jerk", "offset", "speed", "proximity", "consistency", "lane_change", "oncoming",
+         "progress")
 CONTROLLERS = {"pp_pid": (PurePursuitPID, PPPIDConfig), "mpc": (MPCController, MPCConfig)}
 
 
