@@ -84,13 +84,13 @@ def main() -> int:
     seed_dir, scratch = Path(args.seed_dir), Path(args.scratch)
     scratch.mkdir(parents=True, exist_ok=True)
     out = {}
-    for zst in sorted((seed_dir / "recorder").glob("*.log.zst")):
+    for zst in sorted(seed_dir.rglob("recorder/*.log.zst")):  # seed dir or part<NN>/ (D-021)
         rid = zst.name.split("_")[1]
         log = scratch / zst.name[:-4]
         subprocess.run(["zstd", "-q", "-d", "-f", str(zst), "-o", str(log)], check=True)
         info = client.show_recorder_file_info(str(log.resolve()), True)
         hero, rows = parse_info(info)
-        ticks = sorted((seed_dir / "ticks").glob(f"RouteScenario_{rid}_rep0_*[0-9].csv"))
+        ticks = sorted((zst.parent.parent / "ticks").glob(f"RouteScenario_{rid}_rep0_*[0-9].csv"))
         if hero is None or not rows or not ticks:
             out[rid] = {"error": f"hero={hero} anim_rows={len(rows)} tick_files={len(ticks)}",
                         "info_head": info[:600]}

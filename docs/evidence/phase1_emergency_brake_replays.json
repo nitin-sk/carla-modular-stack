@@ -1,0 +1,480 @@
+{
+ "recorder_analysis": {
+  "seed0/10791": {
+   "hero_speed_max": 10.0,
+   "ego_end_t": 40.4,
+   "ego_end_xy": [
+    3394.4,
+    5077.5
+   ],
+   "actors": [
+    {
+     "id": 37247,
+     "kind": "walker.pedestrian.0019",
+     "moved_m": 49.5,
+     "first_seen_t": 0.0,
+     "spawn_xy": [
+      3361.1,
+      5032.6
+     ],
+     "dist_ego_end_to_spawn_m": 55.9,
+     "min_dist_m": 0.0,
+     "t_min": 0.0,
+     "ego_speed_at_min": 0.0,
+     "start_t": 2.9,
+     "path_gap_m": 0.0,
+     "t_ego_at_conflict": 0.0,
+     "t_adv_at_conflict": 0.0,
+     "gap_s": 0.0
+    }
+   ]
+  },
+  "seed0/22983": {
+   "hero_speed_max": 8.0,
+   "ego_end_t": 29.1,
+   "ego_end_xy": [
+    -1676.4,
+    3303.1
+   ],
+   "actors": []
+  },
+  "seed0/23469": {
+   "hero_speed_max": 8.0,
+   "ego_end_t": 19.6,
+   "ego_end_xy": [
+    2140.9,
+    4364.2
+   ],
+   "actors": []
+  },
+  "seed0/24519": {
+   "hero_speed_max": 7.8,
+   "ego_end_t": 19.6,
+   "ego_end_xy": [
+    100.2,
+    138.4
+   ],
+   "actors": [
+    {
+     "id": 25074,
+     "kind": "vehicle.mini.cooper_s_2021",
+     "moved_m": 0.0,
+     "first_seen_t": 0.0,
+     "spawn_xy": [
+      147.9,
+      90.8
+     ],
+     "dist_ego_end_to_spawn_m": 67.4,
+     "min_dist_m": 3.49,
+     "t_min": 9.35,
+     "ego_speed_at_min": 7.8
+    },
+    {
+     "id": 25076,
+     "kind": "walker.pedestrian.0002",
+     "moved_m": 0.0,
+     "first_seen_t": 3.35,
+     "spawn_xy": [
+      147.6,
+      93.3
+     ],
+     "dist_ego_end_to_spawn_m": 65.5,
+     "min_dist_m": 3.55,
+     "t_min": 9.7,
+     "ego_speed_at_min": 7.8
+    }
+   ]
+  },
+  "seed0/6673": {
+   "hero_speed_max": 8.5,
+   "ego_end_t": 14.3,
+   "ego_end_xy": [
+    3096.7,
+    5693.2
+   ],
+   "actors": [
+    {
+     "id": 28758,
+     "kind": "vehicle.carlamotors.firetruck",
+     "moved_m": 0.0,
+     "first_seen_t": 2.5,
+     "spawn_xy": [
+      3054.6,
+      5727.5
+     ],
+     "dist_ego_end_to_spawn_m": 54.3,
+     "min_dist_m": 40.69,
+     "t_min": 9.4,
+     "ego_speed_at_min": 3.6
+    }
+   ]
+  },
+  "seed1/10791": {
+   "hero_speed_max": 10.0,
+   "ego_end_t": 40.8,
+   "ego_end_xy": [
+    3394.3,
+    5077.5
+   ],
+   "actors": [
+    {
+     "id": 37208,
+     "kind": "walker.pedestrian.0041",
+     "moved_m": 49.5,
+     "first_seen_t": 0.0,
+     "spawn_xy": [
+      3361.1,
+      5032.6
+     ],
+     "dist_ego_end_to_spawn_m": 55.9,
+     "min_dist_m": 0.0,
+     "t_min": 0.0,
+     "ego_speed_at_min": 0.0,
+     "start_t": 2.9,
+     "path_gap_m": 0.0,
+     "t_ego_at_conflict": 0.0,
+     "t_adv_at_conflict": 0.0,
+     "gap_s": 0.0
+    }
+   ]
+  },
+  "seed1/22983": {
+   "hero_speed_max": 8.0,
+   "ego_end_t": 29.4,
+   "ego_end_xy": [
+    -1676.4,
+    3303.2
+   ],
+   "actors": []
+  },
+  "seed1/23469": {
+   "hero_speed_max": 8.1,
+   "ego_end_t": 19.6,
+   "ego_end_xy": [
+    2141.0,
+    4364.2
+   ],
+   "actors": []
+  },
+  "seed1/24519": {
+   "hero_speed_max": 7.8,
+   "ego_end_t": 19.6,
+   "ego_end_xy": [
+    100.2,
+    138.4
+   ],
+   "actors": [
+    {
+     "id": 25042,
+     "kind": "vehicle.mini.cooper_s_2021",
+     "moved_m": 0.0,
+     "first_seen_t": 0.0,
+     "spawn_xy": [
+      147.9,
+      90.8
+     ],
+     "dist_ego_end_to_spawn_m": 67.4,
+     "min_dist_m": 3.49,
+     "t_min": 9.35,
+     "ego_speed_at_min": 7.8
+    },
+    {
+     "id": 25044,
+     "kind": "walker.pedestrian.0035",
+     "moved_m": 0.0,
+     "first_seen_t": 3.35,
+     "spawn_xy": [
+      147.6,
+      93.3
+     ],
+     "dist_ego_end_to_spawn_m": 65.5,
+     "min_dist_m": 3.55,
+     "t_min": 9.7,
+     "ego_speed_at_min": 7.8
+    }
+   ]
+  },
+  "seed1/6673": {
+   "hero_speed_max": 8.5,
+   "ego_end_t": 14.3,
+   "ego_end_xy": [
+    3096.7,
+    5693.2
+   ],
+   "actors": [
+    {
+     "id": 28726,
+     "kind": "vehicle.carlamotors.firetruck",
+     "moved_m": 0.0,
+     "first_seen_t": 2.5,
+     "spawn_xy": [
+      3054.6,
+      5727.5
+     ],
+     "dist_ego_end_to_spawn_m": 54.3,
+     "min_dist_m": 40.69,
+     "t_min": 9.4,
+     "ego_speed_at_min": 3.6
+    }
+   ]
+  },
+  "seed2/10791": {
+   "hero_speed_max": 10.0,
+   "ego_end_t": 40.6,
+   "ego_end_xy": [
+    3394.3,
+    5077.5
+   ],
+   "actors": [
+    {
+     "id": 37211,
+     "kind": "walker.pedestrian.0037",
+     "moved_m": 49.5,
+     "first_seen_t": 0.0,
+     "spawn_xy": [
+      3361.1,
+      5032.6
+     ],
+     "dist_ego_end_to_spawn_m": 55.9,
+     "min_dist_m": 0.0,
+     "t_min": 0.0,
+     "ego_speed_at_min": 0.0,
+     "start_t": 2.9,
+     "path_gap_m": 0.0,
+     "t_ego_at_conflict": 0.0,
+     "t_adv_at_conflict": 0.0,
+     "gap_s": 0.0
+    }
+   ]
+  },
+  "seed2/22983": {
+   "hero_speed_max": 8.0,
+   "ego_end_t": 29.1,
+   "ego_end_xy": [
+    -1676.4,
+    3303.2
+   ],
+   "actors": []
+  },
+  "seed2/23469": {
+   "hero_speed_max": 8.0,
+   "ego_end_t": 19.6,
+   "ego_end_xy": [
+    2141.0,
+    4364.2
+   ],
+   "actors": []
+  },
+  "seed2/24519": {
+   "hero_speed_max": 7.8,
+   "ego_end_t": 19.6,
+   "ego_end_xy": [
+    100.2,
+    138.4
+   ],
+   "actors": [
+    {
+     "id": 25046,
+     "kind": "vehicle.mercedes.coupe_2020",
+     "moved_m": 0.0,
+     "first_seen_t": 0.0,
+     "spawn_xy": [
+      147.9,
+      90.8
+     ],
+     "dist_ego_end_to_spawn_m": 67.4,
+     "min_dist_m": 3.5,
+     "t_min": 9.35,
+     "ego_speed_at_min": 7.8
+    },
+    {
+     "id": 25048,
+     "kind": "walker.pedestrian.0025",
+     "moved_m": 5.9,
+     "first_seen_t": 3.35,
+     "spawn_xy": [
+      147.6,
+      93.3
+     ],
+     "dist_ego_end_to_spawn_m": 65.4,
+     "min_dist_m": 2.35,
+     "t_min": 9.4,
+     "ego_speed_at_min": 7.8,
+     "start_t": 8.0,
+     "path_gap_m": 0.45,
+     "t_ego_at_conflict": 10.1,
+     "t_adv_at_conflict": 9.75,
+     "gap_s": -0.35
+    }
+   ]
+  },
+  "seed2/6673": {
+   "hero_speed_max": 8.5,
+   "ego_end_t": 14.3,
+   "ego_end_xy": [
+    3096.7,
+    5693.2
+   ],
+   "actors": [
+    {
+     "id": 28730,
+     "kind": "vehicle.dodge.charger_police",
+     "moved_m": 0.0,
+     "first_seen_t": 2.5,
+     "spawn_xy": [
+      3054.6,
+      5727.5
+     ],
+     "dist_ego_end_to_spawn_m": 54.3,
+     "min_dist_m": 40.69,
+     "t_min": 9.4,
+     "ego_speed_at_min": 3.6
+    }
+   ]
+  }
+ },
+ "route_6673_trigger": {
+  "collision_location": [
+   3056.8,
+   5714.0
+  ],
+  "ego_min_dist_m": 27.2,
+  "trigger_dist_m": 12.0,
+  "ego_min_tta_s": 4.01,
+  "trigger_tta_s": 2.2
+ },
+ "route_24519_instrumented": {
+  "s0_r1": {
+   "trigger": [
+    {
+     "t": 7.1,
+     "atomic": "TTA",
+     "status": "Status.SUCCESS",
+     "tick": 84,
+     "ego": [
+      151.6,
+      77.2
+     ],
+     "target": [
+      151.1,
+      93.8
+     ],
+     "dist": 16.65,
+     "v": 7.8
+    }
+   ],
+   "walker_cmd": [
+    {
+     "t": 7.1,
+     "atomic": "KeepVelocity.init",
+     "actor": 141,
+     "type": "walker",
+     "control": "WalkerControl(direction=Vector3D(x=0.989585, y=0.143950, z=0.000000), speed=2.000000, jump=False)"
+    }
+   ],
+   "walker_max_speed": 0.0,
+   "walker_moved_m": 0.0,
+   "status": "Completed",
+   "ds": 100.0
+  },
+  "s0_r2": {
+   "trigger": [
+    {
+     "t": 7.1,
+     "atomic": "TTA",
+     "status": "Status.SUCCESS",
+     "tick": 84,
+     "ego": [
+      151.6,
+      77.2
+     ],
+     "target": [
+      151.1,
+      93.8
+     ],
+     "dist": 16.65,
+     "v": 7.8
+    }
+   ],
+   "walker_cmd": [
+    {
+     "t": 7.1,
+     "atomic": "KeepVelocity.init",
+     "actor": 141,
+     "type": "walker",
+     "control": "WalkerControl(direction=Vector3D(x=0.989585, y=0.143950, z=0.000000), speed=2.000000, jump=False)"
+    }
+   ],
+   "walker_max_speed": 0.0,
+   "walker_moved_m": 0.0,
+   "status": "Completed",
+   "ds": 100.0
+  },
+  "s1_r1": {
+   "trigger": [
+    {
+     "t": 7.1,
+     "atomic": "TTA",
+     "status": "Status.SUCCESS",
+     "tick": 84,
+     "ego": [
+      151.6,
+      77.2
+     ],
+     "target": [
+      151.1,
+      93.8
+     ],
+     "dist": 16.65,
+     "v": 7.8
+    }
+   ],
+   "walker_cmd": [
+    {
+     "t": 7.1,
+     "atomic": "KeepVelocity.init",
+     "actor": 141,
+     "type": "walker",
+     "control": "WalkerControl(direction=Vector3D(x=0.989585, y=0.143950, z=0.000000), speed=2.000000, jump=False)"
+    }
+   ],
+   "walker_max_speed": 0.0,
+   "walker_moved_m": 0.0,
+   "status": "Completed",
+   "ds": 100.0
+  },
+  "s2_r1": {
+   "trigger": [
+    {
+     "t": 7.1,
+     "atomic": "TTA",
+     "status": "Status.SUCCESS",
+     "tick": 84,
+     "ego": [
+      151.6,
+      77.2
+     ],
+     "target": [
+      151.1,
+      93.9
+     ],
+     "dist": 16.71,
+     "v": 7.8
+    }
+   ],
+   "walker_cmd": [
+    {
+     "t": 7.1,
+     "atomic": "KeepVelocity.init",
+     "actor": 141,
+     "type": "walker",
+     "control": "WalkerControl(direction=Vector3D(x=0.989408, y=0.145158, z=0.000000), speed=2.000000, jump=False)"
+    }
+   ],
+   "walker_max_speed": 7.76,
+   "walker_moved_m": 8.17,
+   "status": "Completed",
+   "ds": 50.0
+  }
+ }
+}

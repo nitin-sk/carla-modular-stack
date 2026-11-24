@@ -26,6 +26,7 @@ import argparse
 import glob
 import hashlib
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -49,11 +50,21 @@ def route_id_of(record: dict) -> str:
     return record["route_id"].split("_")[1]  # "RouteScenario_<id>_rep0" (official parsing)
 
 
+RETRY_PREFIX = "retry"  # seed<k>/retry<n>/: one retry of "Simulation crashed" routes on a fresh CARLA (D-021)
+
+
+def _is_retry_file(f: str | Path, root: str | Path) -> bool:
+    return any(part.startswith(RETRY_PREFIX) for part in Path(f).relative_to(root).parts[:-1])
+
+
 def load_records(dirs: list[str | Path]) -> dict[str, dict]:
-    """All route records from every results.json under `dirs`, keyed by route id."""
+    """All FIRST-attempt route records from every results.json under `dirs` (retry folders excluded), keyed by
+    route id. Retries are applied separately by `apply_retries` so both attempts stay on disk (D-021)."""
     out: dict[str, dict] = {}
     for d in dirs:
         for f in sorted(glob.glob(str(Path(d) / "**" / "results.json"), recursive=True)):
+            if _is_retry_file(f, d):
+                continue
             for rec in json.loads(Path(f).read_text())["_checkpoint"]["records"]:
                 rid = route_id_of(rec)
                 if rid in out and out[rid] != rec:
@@ -63,6 +74,43 @@ def load_records(dirs: list[str | Path]) -> dict[str, dict]:
                         "combined with eval/aggregate_seeds.py (eval/run_matrix.sh does this).")
                 out[rid] = rec
     return out
+
+
+SIM_CRASH = "Simulation crashed"
+
+
+def apply_retries(records: dict[str, dict], dirs: list[str | Path]) -> tuple[dict[str, dict], dict]:
+    """D-021: a first-attempt record with status '... Simulation crashed' is replaced by the record of the same
+    route in a retry folder (seed<k>/retry<n>/results.json, latest n wins). Nothing else is ever replaced:
+    'Agent crashed' and every driving outcome stay as recorded. Returns (records, info) where info lists
+    retried routes, routes still crashed after their retry, and crashes the evaluator never recorded
+    (process aborted before writing; the route was re-run by resume), found as repeated 'Preparing' lines."""
+    retry_recs: dict[str, tuple[str, dict]] = {}
+    unrecorded: set[str] = set()
+    for d in dirs:
+        for f in sorted(glob.glob(str(Path(d) / "**" / "results.json"), recursive=True)):
+            if not _is_retry_file(f, d):
+                continue
+            tag = Path(f).parent.name
+            for rec in json.loads(Path(f).read_text())["_checkpoint"]["records"]:
+                rid = route_id_of(rec)
+                if rid not in retry_recs or tag > retry_recs[rid][0]:
+                    retry_recs[rid] = (tag, rec)
+        seen: list[str] = []  # across all first-attempt logs of this folder (a seed may span several parts)
+        for log in glob.glob(str(Path(d) / "**" / "evaluator.log"), recursive=True):
+            if not _is_retry_file(log, d):
+                seen += re.findall(r"Preparing RouteScenario_(\d+) ", Path(log).read_text(errors="replace"))
+        unrecorded |= {r for r in set(seen) if seen.count(r) > 1}
+    out, retried, still = dict(records), [], []
+    for rid, rec in records.items():
+        if SIM_CRASH in rec["status"] and rid in retry_recs:
+            out[rid] = retry_recs[rid][1]
+            retried.append(rid)
+            if is_crash(out[rid]):
+                still.append(rid)
+    key = int
+    return out, {"retried": sorted(retried, key=key), "crashed_after_retry": sorted(still, key=key),
+                 "unrecorded_crash_reruns": sorted(unrecorded, key=key)}
 
 
 def load_cte(dirs: list[str | Path]) -> dict[str, float]:
@@ -250,7 +298,7 @@ def load_privileged(dirs: list[str | Path]) -> tuple[str | None, list[str] | Non
     """
     found: set[tuple[str, tuple[str, ...]]] = set()
     for d in dirs:
-        for y in sorted(Path(d).glob("*.yaml")):
+        for y in sorted(Path(d).rglob("*.yaml")):  # config copy per evaluator folder (seed or part)
             cfg = load_config(y)
             found.add((cfg.name, tuple(cfg.privileged)))
     if len(found) > 1:
@@ -266,7 +314,7 @@ def analyze(dirs: list[str | Path], routes_xml: Path = EVAL_ROUTES, dev_file: Pa
     all_ids = [r.id for r in routes]
     scenario_of = {r.id: r.scenario for r in routes}
     dev = set(json.loads(Path(dev_file).read_text())["subset"].split(","))
-    records = load_records(dirs)
+    records, retry_info = apply_retries(load_records(dirs), dirs)
     extra = sorted(set(records) - set(all_ids))
     th = JunctionThresholds(routes_xml)
     cte = load_cte(dirs)
@@ -281,6 +329,7 @@ def analyze(dirs: list[str | Path], routes_xml: Path = EVAL_ROUTES, dev_file: Pa
             "routes_xml": str(routes_xml), "result_dirs": [str(d) for d in dirs],
             "ignored_extra_routes": extra,
             "route_set_known": intended is not None,
+            "retries": retry_info,
             "subsets": {name: summarize(ids, records, scenario_of, th, cte, intended) for name, ids in subsets.items()}}
 
 
@@ -335,6 +384,14 @@ def to_markdown(res: dict) -> str:
         if x["crashed"]:
             note.append(f'> {t}: {len(x["crashed"])} route(s) ended in a simulator/agent crash (scored as recorded): '
                         f'{", ".join(x["crashed"])}')
+    r = res.get("retries") or {}
+    if r.get("retried"):
+        note.append(f'> **Retries (D-021): {len(r["retried"])} route(s) crashed the simulator and were re-run once on a '
+                    f'fresh CARLA** (both attempts kept on disk): {", ".join(r["retried"])}'
+                    + (f'; still crashed after retry (scored 0): {", ".join(r["crashed_after_retry"])}'
+                       if r["crashed_after_retry"] else ""))
+    if r.get("unrecorded_crash_reruns"):
+        note.append(f'> Unrecorded crashes re-run by resume (D-021): {", ".join(r["unrecorded_crash_reruns"])}')
     if not res.get("route_set_known", False):
         note.append("> Route set unknown (no route_set.json): cannot tell 'missing' from 'not run'.")
     if res["ignored_extra_routes"]:

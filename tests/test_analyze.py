@@ -169,3 +169,43 @@ def test_config_without_privileged_declaration_is_rejected(tmp_path):
     p.write_text("name: x\nprivileged: [gt_ego_pose]\nbev: {type: oracle}\n")
     with pytest.raises(ValueError, match="oracle_bev"):
         load_config(p)
+
+
+# ---- D-021: one retry of "Simulation crashed" routes, both attempts kept ----------------------------
+
+def _crash(rec: dict, status: str) -> dict:
+    r = copy.deepcopy(rec)
+    r["status"] = status
+    r["scores"] = {"score_route": 0.0, "score_penalty": 1.0, "score_composed": 0.0}
+    return r
+
+
+def test_retry_replaces_only_simulation_crashes_and_is_reported(tmp_path):
+    recs = synth_records(n_keep=6, seed=3)
+    first = list(recs)
+    first[0] = _crash(recs[0], "Failed - Simulation crashed")   # retried → retry record used
+    first[1] = _crash(recs[1], "Failed - Agent crashed")        # our fault → never replaced
+    first[2] = _crash(recs[2], "Failed - Simulation crashed")   # retried, crashes again → stays 0
+    seed = tmp_path / "seed0"
+    write_results(seed, first)
+    retry = [recs[0], recs[1], _crash(recs[2], "Failed - Simulation crashed")]
+    write_results(seed / "retry1", retry)
+    res = analyze([seed])
+    ids = [r["route_id"].split("_")[1] for r in recs]
+    expect = [recs[0]] + first[1:]
+    want_ds = sum(r["scores"]["score_composed"] for r in expect) / 220
+    assert res["subsets"]["all"]["driving_score"] == pytest.approx(want_ds)
+    assert res["retries"]["retried"] == sorted([ids[0], ids[2]], key=int)
+    assert res["retries"]["crashed_after_retry"] == [ids[2]]
+    # the first attempt's file is untouched
+    assert json.loads((seed / "results.json").read_text())["_checkpoint"]["records"][0]["status"].endswith("Simulation crashed")
+
+
+def test_unrecorded_crash_rerun_detected_from_evaluator_log(tmp_path):
+    seed = tmp_path / "seed2"
+    write_results(seed, synth_records(n_keep=3, seed=1))
+    (seed / "evaluator.log").write_text(
+        "========= Preparing RouteScenario_24906 (repetition 0) =========\nSignal 11 caught.\n"
+        "========= Preparing RouteScenario_24906 (repetition 0) =========\n"
+        "========= Preparing RouteScenario_334 (repetition 0) =========\n")
+    assert analyze([seed])["retries"]["unrecorded_crash_reruns"] == ["24906"]

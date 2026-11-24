@@ -14,18 +14,20 @@
 #
 # Usage:
 #   eval/run_b2d.sh --routes <xml> --agent <py> [--config <yaml>] [--subset "id1,id2"] \
-#                   [--out results/scratch/<name> | results/b<k>_<name>/seed<s>] [--track SENSORS|MAP] [--port 30000] [--tm-port 50000] [--seed 0]
+#                   [--out results/scratch/<name> | results/b<k>_<name>/seed<s>] [--track SENSORS|MAP] [--port 30000] [--tm-port 50000] [--seed 0] [--timeout 180]
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 B2D_ROOT=${B2D_ROOT:-$HOME/av/Bench2Drive}
 CARLA_ROOT=${CARLA_ROOT:-$HOME/av/carla}
-ROUTES="" AGENT="" CONFIG="" SUBSET="" OUT="" TRACK=SENSORS PORT=30000 TM_PORT=50000 SEED=0
+# --timeout: client/RPC + watchdog timeout in s. Hang detection only, never scoring (D-022: 600 -> 180).
+ROUTES="" AGENT="" CONFIG="" SUBSET="" OUT="" TRACK=SENSORS PORT=30000 TM_PORT=50000 SEED=0 TIMEOUT=180
 while [ $# -gt 0 ]; do
   case $1 in
     --routes) ROUTES=$2; shift 2 ;;  --agent) AGENT=$2; shift 2 ;;   --config) CONFIG=$2; shift 2 ;;
     --subset) SUBSET=$2; shift 2 ;;  --out) OUT=$2; shift 2 ;;       --track) TRACK=$2; shift 2 ;;
     --port) PORT=$2; shift 2 ;;      --tm-port) TM_PORT=$2; shift 2 ;; --seed) SEED=$2; shift 2 ;;
+    --timeout) TIMEOUT=$2; shift 2 ;;
     *) echo "unknown arg $1"; exit 2 ;;
   esac
 done
@@ -66,7 +68,7 @@ fi
   echo "bench2drive_commit: $(git -C "$B2D_ROOT" rev-parse HEAD)"
   echo "bench2drive_local_diff: $(git -C "$B2D_ROOT" diff --shortstat) (expected: py3.10 getchildren patch only, D-006)"
   echo "routes: $ROUTES"; echo "subset: ${SUBSET:-all}"; echo "agent: $AGENT"; echo "config: ${CONFIG:-none}"
-  echo "track: $TRACK"; echo "tm_seed: $SEED"
+  echo "track: $TRACK"; echo "tm_seed: $SEED"; echo "client_timeout_s: $TIMEOUT (D-022)"
   echo "scenario_rng: $((2000 + SEED)) (seed k -> 2000+k; seed 0 = official protocol; set by eval/run_evaluator.py, D-016)"
   echo "extra_pythonpath: ${EXTRA_PYTHONPATH:-none}  (non-'none' = debugging/injection run, NOT a reportable result)"
   echo "carla: $(cat "$CARLA_ROOT/VERSION" 2>/dev/null | head -1)"
@@ -98,7 +100,7 @@ python "$REPO/eval/run_evaluator.py" --scenario-seed $((2000 + SEED)) -- \
   --routes="$ROUTES" ${SUBSET:+--routes-subset="$SUBSET"} --repetitions=1 \
   --track="$TRACK" --checkpoint="$OUT/results.json" --debug-checkpoint="$OUT/live_results.txt" \
   --agent="$AGENT" --agent-config="${CONFIG:-none}" --debug=0 --resume=True \
-  --port="$PORT" --traffic-manager-port="$TM_PORT" --traffic-manager-seed="$SEED" --gpu-rank=0 \
+  --port="$PORT" --traffic-manager-port="$TM_PORT" --traffic-manager-seed="$SEED" --gpu-rank=0 --timeout="$TIMEOUT" \
   --record="$OUT/recorder" \
   2>&1 | tee -a "$OUT/evaluator.log"
 rc=${PIPESTATUS[0]}

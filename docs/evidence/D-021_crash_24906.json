@@ -1,0 +1,1268 @@
+{
+ "bare_loads": {
+  "pair_T04_T03": {
+   "tag": "pair_T04_T03",
+   "trials": 8,
+   "crashes": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "segfaults": 0
+  },
+  "dev_sequence": {
+   "tag": "dev_sequence",
+   "trials": 3,
+   "crashes": [
+    null,
+    null,
+    null
+   ],
+   "segfaults": 0
+  }
+ },
+ "bare_load_records": {
+  "pair_T04_T03": [
+   {
+    "k": 0,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.33,
+    "before": {
+     "vram_mb": 5918,
+     "rss_mb": 3945.703125
+    },
+    "after": {
+     "vram_mb": 6988,
+     "rss_mb": 3966.50390625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 1,
+    "town": "Town03",
+    "ok": true,
+    "err": null,
+    "load_s": 2.73,
+    "before": {
+     "vram_mb": 6988,
+     "rss_mb": 3966.50390625
+    },
+    "after": {
+     "vram_mb": 7430,
+     "rss_mb": 4591.94921875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 0,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.28,
+    "before": {
+     "vram_mb": 5920,
+     "rss_mb": 3950.859375
+    },
+    "after": {
+     "vram_mb": 6992,
+     "rss_mb": 4105.9609375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 1,
+    "town": "Town03",
+    "ok": true,
+    "err": null,
+    "load_s": 2.99,
+    "before": {
+     "vram_mb": 6992,
+     "rss_mb": 4105.9609375
+    },
+    "after": {
+     "vram_mb": 7440,
+     "rss_mb": 4760.0703125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 0,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.26,
+    "before": {
+     "vram_mb": 5920,
+     "rss_mb": 3960.1796875
+    },
+    "after": {
+     "vram_mb": 6989,
+     "rss_mb": 4030.26171875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 1,
+    "town": "Town03",
+    "ok": true,
+    "err": null,
+    "load_s": 2.74,
+    "before": {
+     "vram_mb": 6989,
+     "rss_mb": 4030.26171875
+    },
+    "after": {
+     "vram_mb": 7424,
+     "rss_mb": 4561.33984375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 0,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.24,
+    "before": {
+     "vram_mb": 5912,
+     "rss_mb": 3986.1484375
+    },
+    "after": {
+     "vram_mb": 6983,
+     "rss_mb": 3961.078125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 1,
+    "town": "Town03",
+    "ok": true,
+    "err": null,
+    "load_s": 2.96,
+    "before": {
+     "vram_mb": 6983,
+     "rss_mb": 3961.078125
+    },
+    "after": {
+     "vram_mb": 7439,
+     "rss_mb": 4655.0234375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 0,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.22,
+    "before": {
+     "vram_mb": 5912,
+     "rss_mb": 3971.12109375
+    },
+    "after": {
+     "vram_mb": 6984,
+     "rss_mb": 4036.07421875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 1,
+    "town": "Town03",
+    "ok": true,
+    "err": null,
+    "load_s": 2.71,
+    "before": {
+     "vram_mb": 6984,
+     "rss_mb": 4036.07421875
+    },
+    "after": {
+     "vram_mb": 7288,
+     "rss_mb": 4765.1796875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 0,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.25,
+    "before": {
+     "vram_mb": 5918,
+     "rss_mb": 3961.515625
+    },
+    "after": {
+     "vram_mb": 6989,
+     "rss_mb": 4083.28125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 1,
+    "town": "Town03",
+    "ok": true,
+    "err": null,
+    "load_s": 2.66,
+    "before": {
+     "vram_mb": 6989,
+     "rss_mb": 4083.28125
+    },
+    "after": {
+     "vram_mb": 7440,
+     "rss_mb": 4679.08984375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 0,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.25,
+    "before": {
+     "vram_mb": 5918,
+     "rss_mb": 3907.55859375
+    },
+    "after": {
+     "vram_mb": 6988,
+     "rss_mb": 4094.109375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 1,
+    "town": "Town03",
+    "ok": true,
+    "err": null,
+    "load_s": 3.04,
+    "before": {
+     "vram_mb": 6988,
+     "rss_mb": 4094.109375
+    },
+    "after": {
+     "vram_mb": 7416,
+     "rss_mb": 4819.94921875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 0,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.23,
+    "before": {
+     "vram_mb": 5920,
+     "rss_mb": 3958.21484375
+    },
+    "after": {
+     "vram_mb": 6993,
+     "rss_mb": 4038.9609375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 1,
+    "town": "Town03",
+    "ok": true,
+    "err": null,
+    "load_s": 2.67,
+    "before": {
+     "vram_mb": 6993,
+     "rss_mb": 4038.9609375
+    },
+    "after": {
+     "vram_mb": 7561,
+     "rss_mb": 4708.58203125
+    },
+    "server_alive": true
+   }
+  ],
+  "dev_sequence": [
+   {
+    "k": 0,
+    "town": "Town13",
+    "ok": true,
+    "err": null,
+    "load_s": 36.89,
+    "before": {
+     "vram_mb": 5920,
+     "rss_mb": 4069.47265625
+    },
+    "after": {
+     "vram_mb": 8294,
+     "rss_mb": 10097.078125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 1,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 20.8,
+    "before": {
+     "vram_mb": 8294,
+     "rss_mb": 10097.078125
+    },
+    "after": {
+     "vram_mb": 8635,
+     "rss_mb": 10339.26171875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 2,
+    "town": "Town11",
+    "ok": true,
+    "err": null,
+    "load_s": 4.36,
+    "before": {
+     "vram_mb": 8635,
+     "rss_mb": 10051.265625
+    },
+    "after": {
+     "vram_mb": 8923,
+     "rss_mb": 9968.43359375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 3,
+    "town": "Town15",
+    "ok": true,
+    "err": null,
+    "load_s": 3.64,
+    "before": {
+     "vram_mb": 8922,
+     "rss_mb": 9968.43359375
+    },
+    "after": {
+     "vram_mb": 9225,
+     "rss_mb": 10593.02734375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 4,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 15.91,
+    "before": {
+     "vram_mb": 9225,
+     "rss_mb": 10593.02734375
+    },
+    "after": {
+     "vram_mb": 9446,
+     "rss_mb": 11705.046875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 5,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.51,
+    "before": {
+     "vram_mb": 9297,
+     "rss_mb": 11425.0546875
+    },
+    "after": {
+     "vram_mb": 9123,
+     "rss_mb": 11191.78515625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 6,
+    "town": "Town13",
+    "ok": true,
+    "err": null,
+    "load_s": 37.88,
+    "before": {
+     "vram_mb": 9123,
+     "rss_mb": 11191.78515625
+    },
+    "after": {
+     "vram_mb": 9635,
+     "rss_mb": 13431.95703125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 7,
+    "town": "Town07",
+    "ok": true,
+    "err": null,
+    "load_s": 7.82,
+    "before": {
+     "vram_mb": 9634,
+     "rss_mb": 13367.95703125
+    },
+    "after": {
+     "vram_mb": 9291,
+     "rss_mb": 12865.88671875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 8,
+    "town": "Town11",
+    "ok": true,
+    "err": null,
+    "load_s": 4.29,
+    "before": {
+     "vram_mb": 9285,
+     "rss_mb": 12865.88671875
+    },
+    "after": {
+     "vram_mb": 8670,
+     "rss_mb": 12687.30078125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 9,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 16.03,
+    "before": {
+     "vram_mb": 8537,
+     "rss_mb": 12553.91796875
+    },
+    "after": {
+     "vram_mb": 8646,
+     "rss_mb": 13359.26171875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 10,
+    "town": "Town06",
+    "ok": true,
+    "err": null,
+    "load_s": 2.58,
+    "before": {
+     "vram_mb": 8645,
+     "rss_mb": 13359.26171875
+    },
+    "after": {
+     "vram_mb": 8825,
+     "rss_mb": 11818.59765625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 11,
+    "town": "Town05",
+    "ok": true,
+    "err": null,
+    "load_s": 2.29,
+    "before": {
+     "vram_mb": 8824,
+     "rss_mb": 11818.59765625
+    },
+    "after": {
+     "vram_mb": 8833,
+     "rss_mb": 10831.3203125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 12,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 15.97,
+    "before": {
+     "vram_mb": 8833,
+     "rss_mb": 10831.3203125
+    },
+    "after": {
+     "vram_mb": 9022,
+     "rss_mb": 10896.1875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 13,
+    "town": "Town13",
+    "ok": true,
+    "err": null,
+    "load_s": 38.25,
+    "before": {
+     "vram_mb": 9020,
+     "rss_mb": 10896.16796875
+    },
+    "after": {
+     "vram_mb": 9103,
+     "rss_mb": 12985.62109375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 14,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 21.53,
+    "before": {
+     "vram_mb": 9101,
+     "rss_mb": 12745.62109375
+    },
+    "after": {
+     "vram_mb": 9208,
+     "rss_mb": 12959.64453125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 15,
+    "town": "Town10HD",
+    "ok": true,
+    "err": null,
+    "load_s": 4.67,
+    "before": {
+     "vram_mb": 9205,
+     "rss_mb": 12703.64453125
+    },
+    "after": {
+     "vram_mb": 9638,
+     "rss_mb": 14582.75
+    },
+    "server_alive": true
+   },
+   {
+    "k": 16,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 17.2,
+    "before": {
+     "vram_mb": 9635,
+     "rss_mb": 14582.75
+    },
+    "after": {
+     "vram_mb": 9839,
+     "rss_mb": 14667.0625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 17,
+    "town": "Town15",
+    "ok": true,
+    "err": null,
+    "load_s": 4.05,
+    "before": {
+     "vram_mb": 9839,
+     "rss_mb": 14475.0625
+    },
+    "after": {
+     "vram_mb": 10139,
+     "rss_mb": 13804.421875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 18,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.51,
+    "before": {
+     "vram_mb": 10139,
+     "rss_mb": 13804.421875
+    },
+    "after": {
+     "vram_mb": 10329,
+     "rss_mb": 13516.2890625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 19,
+    "town": "Town03",
+    "ok": true,
+    "err": null,
+    "load_s": 3.29,
+    "before": {
+     "vram_mb": 10329,
+     "rss_mb": 13516.2890625
+    },
+    "after": {
+     "vram_mb": 10396,
+     "rss_mb": 12263.23046875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 0,
+    "town": "Town13",
+    "ok": true,
+    "err": null,
+    "load_s": 38.44,
+    "before": {
+     "vram_mb": 5914,
+     "rss_mb": 3923.3203125
+    },
+    "after": {
+     "vram_mb": 8290,
+     "rss_mb": 9900.359375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 1,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 20.95,
+    "before": {
+     "vram_mb": 8290,
+     "rss_mb": 9900.359375
+    },
+    "after": {
+     "vram_mb": 8628,
+     "rss_mb": 10197.1640625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 2,
+    "town": "Town11",
+    "ok": true,
+    "err": null,
+    "load_s": 4.27,
+    "before": {
+     "vram_mb": 8628,
+     "rss_mb": 10197.1640625
+    },
+    "after": {
+     "vram_mb": 8993,
+     "rss_mb": 10059.28125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 3,
+    "town": "Town15",
+    "ok": true,
+    "err": null,
+    "load_s": 3.47,
+    "before": {
+     "vram_mb": 8992,
+     "rss_mb": 10059.28125
+    },
+    "after": {
+     "vram_mb": 9235,
+     "rss_mb": 10755.1484375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 4,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 16.4,
+    "before": {
+     "vram_mb": 9235,
+     "rss_mb": 10755.1484375
+    },
+    "after": {
+     "vram_mb": 9592,
+     "rss_mb": 11939.83984375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 5,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.54,
+    "before": {
+     "vram_mb": 9452,
+     "rss_mb": 11684.09375
+    },
+    "after": {
+     "vram_mb": 9310,
+     "rss_mb": 11566.66796875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 6,
+    "town": "Town13",
+    "ok": true,
+    "err": null,
+    "load_s": 38.71,
+    "before": {
+     "vram_mb": 9309,
+     "rss_mb": 11566.66796875
+    },
+    "after": {
+     "vram_mb": 9750,
+     "rss_mb": 13525.484375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 7,
+    "town": "Town07",
+    "ok": true,
+    "err": null,
+    "load_s": 8.82,
+    "before": {
+     "vram_mb": 9750,
+     "rss_mb": 13461.484375
+    },
+    "after": {
+     "vram_mb": 9630,
+     "rss_mb": 12467.84765625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 8,
+    "town": "Town11",
+    "ok": true,
+    "err": null,
+    "load_s": 4.62,
+    "before": {
+     "vram_mb": 9630,
+     "rss_mb": 12467.84765625
+    },
+    "after": {
+     "vram_mb": 8918,
+     "rss_mb": 12443.3359375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 9,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 18.88,
+    "before": {
+     "vram_mb": 8779,
+     "rss_mb": 12337.1484375
+    },
+    "after": {
+     "vram_mb": 8807,
+     "rss_mb": 12898.1640625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 10,
+    "town": "Town06",
+    "ok": true,
+    "err": null,
+    "load_s": 2.91,
+    "before": {
+     "vram_mb": 8806,
+     "rss_mb": 12898.1640625
+    },
+    "after": {
+     "vram_mb": 8909,
+     "rss_mb": 11609.78515625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 11,
+    "town": "Town05",
+    "ok": true,
+    "err": null,
+    "load_s": 2.37,
+    "before": {
+     "vram_mb": 8909,
+     "rss_mb": 11609.78515625
+    },
+    "after": {
+     "vram_mb": 8886,
+     "rss_mb": 10741.84765625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 12,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 16.4,
+    "before": {
+     "vram_mb": 8886,
+     "rss_mb": 10741.84765625
+    },
+    "after": {
+     "vram_mb": 9087,
+     "rss_mb": 10929.37109375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 13,
+    "town": "Town13",
+    "ok": true,
+    "err": null,
+    "load_s": 38.73,
+    "before": {
+     "vram_mb": 9087,
+     "rss_mb": 10929.37109375
+    },
+    "after": {
+     "vram_mb": 9309,
+     "rss_mb": 12784.11328125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 14,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 21.93,
+    "before": {
+     "vram_mb": 9309,
+     "rss_mb": 12779.3203125
+    },
+    "after": {
+     "vram_mb": 9487,
+     "rss_mb": 12465.87890625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 15,
+    "town": "Town10HD",
+    "ok": true,
+    "err": null,
+    "load_s": 4.75,
+    "before": {
+     "vram_mb": 9487,
+     "rss_mb": 12465.87890625
+    },
+    "after": {
+     "vram_mb": 9902,
+     "rss_mb": 14345.96875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 16,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 17.28,
+    "before": {
+     "vram_mb": 9900,
+     "rss_mb": 14345.96875
+    },
+    "after": {
+     "vram_mb": 10127,
+     "rss_mb": 14759.265625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 17,
+    "town": "Town15",
+    "ok": true,
+    "err": null,
+    "load_s": 4.26,
+    "before": {
+     "vram_mb": 10123,
+     "rss_mb": 14638.9609375
+    },
+    "after": {
+     "vram_mb": 10402,
+     "rss_mb": 13408.4609375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 18,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.57,
+    "before": {
+     "vram_mb": 10402,
+     "rss_mb": 13408.46484375
+    },
+    "after": {
+     "vram_mb": 10549,
+     "rss_mb": 13004.20703125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 19,
+    "town": "Town03",
+    "ok": true,
+    "err": null,
+    "load_s": 3.06,
+    "before": {
+     "vram_mb": 10549,
+     "rss_mb": 13004.20703125
+    },
+    "after": {
+     "vram_mb": 10439,
+     "rss_mb": 12434.515625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 0,
+    "town": "Town13",
+    "ok": true,
+    "err": null,
+    "load_s": 41.77,
+    "before": {
+     "vram_mb": 5912,
+     "rss_mb": 3874.1953125
+    },
+    "after": {
+     "vram_mb": 8288,
+     "rss_mb": 10069.2734375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 1,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 20.81,
+    "before": {
+     "vram_mb": 8288,
+     "rss_mb": 10069.2734375
+    },
+    "after": {
+     "vram_mb": 8630,
+     "rss_mb": 10349.125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 2,
+    "town": "Town11",
+    "ok": true,
+    "err": null,
+    "load_s": 4.28,
+    "before": {
+     "vram_mb": 8630,
+     "rss_mb": 10349.125
+    },
+    "after": {
+     "vram_mb": 8800,
+     "rss_mb": 10004.1484375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 3,
+    "town": "Town15",
+    "ok": true,
+    "err": null,
+    "load_s": 3.76,
+    "before": {
+     "vram_mb": 8799,
+     "rss_mb": 10004.1484375
+    },
+    "after": {
+     "vram_mb": 9075,
+     "rss_mb": 10706.36328125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 4,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 16.0,
+    "before": {
+     "vram_mb": 9075,
+     "rss_mb": 10706.36328125
+    },
+    "after": {
+     "vram_mb": 9205,
+     "rss_mb": 11273.28515625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 5,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.65,
+    "before": {
+     "vram_mb": 9199,
+     "rss_mb": 11105.29296875
+    },
+    "after": {
+     "vram_mb": 9160,
+     "rss_mb": 10833.06640625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 6,
+    "town": "Town13",
+    "ok": true,
+    "err": null,
+    "load_s": 37.32,
+    "before": {
+     "vram_mb": 9160,
+     "rss_mb": 10833.06640625
+    },
+    "after": {
+     "vram_mb": 9683,
+     "rss_mb": 13415.94921875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 7,
+    "town": "Town07",
+    "ok": true,
+    "err": null,
+    "load_s": 7.77,
+    "before": {
+     "vram_mb": 9683,
+     "rss_mb": 13155.15625
+    },
+    "after": {
+     "vram_mb": 9542,
+     "rss_mb": 12632.86328125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 8,
+    "town": "Town11",
+    "ok": true,
+    "err": null,
+    "load_s": 4.25,
+    "before": {
+     "vram_mb": 9542,
+     "rss_mb": 12632.86328125
+    },
+    "after": {
+     "vram_mb": 8926,
+     "rss_mb": 12344.265625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 9,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 15.9,
+    "before": {
+     "vram_mb": 8668,
+     "rss_mb": 12344.265625
+    },
+    "after": {
+     "vram_mb": 8779,
+     "rss_mb": 12785.62890625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 10,
+    "town": "Town06",
+    "ok": true,
+    "err": null,
+    "load_s": 2.76,
+    "before": {
+     "vram_mb": 8777,
+     "rss_mb": 12785.62890625
+    },
+    "after": {
+     "vram_mb": 8915,
+     "rss_mb": 11693.1875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 11,
+    "town": "Town05",
+    "ok": true,
+    "err": null,
+    "load_s": 2.35,
+    "before": {
+     "vram_mb": 8914,
+     "rss_mb": 11693.1875
+    },
+    "after": {
+     "vram_mb": 8946,
+     "rss_mb": 10669.98828125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 12,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 16.08,
+    "before": {
+     "vram_mb": 8944,
+     "rss_mb": 10669.98828125
+    },
+    "after": {
+     "vram_mb": 8952,
+     "rss_mb": 11646.8515625
+    },
+    "server_alive": true
+   },
+   {
+    "k": 13,
+    "town": "Town13",
+    "ok": true,
+    "err": null,
+    "load_s": 38.47,
+    "before": {
+     "vram_mb": 8947,
+     "rss_mb": 11262.8515625
+    },
+    "after": {
+     "vram_mb": 9204,
+     "rss_mb": 13343.328125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 14,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 21.14,
+    "before": {
+     "vram_mb": 9200,
+     "rss_mb": 13034.53515625
+    },
+    "after": {
+     "vram_mb": 9300,
+     "rss_mb": 12930.7421875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 15,
+    "town": "Town10HD",
+    "ok": true,
+    "err": null,
+    "load_s": 4.63,
+    "before": {
+     "vram_mb": 9297,
+     "rss_mb": 12802.7421875
+    },
+    "after": {
+     "vram_mb": 9702,
+     "rss_mb": 14500.7109375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 16,
+    "town": "Town12",
+    "ok": true,
+    "err": null,
+    "load_s": 15.45,
+    "before": {
+     "vram_mb": 9702,
+     "rss_mb": 14498.7109375
+    },
+    "after": {
+     "vram_mb": 9999,
+     "rss_mb": 14664.18359375
+    },
+    "server_alive": true
+   },
+   {
+    "k": 17,
+    "town": "Town15",
+    "ok": true,
+    "err": null,
+    "load_s": 3.82,
+    "before": {
+     "vram_mb": 9995,
+     "rss_mb": 14662.18359375
+    },
+    "after": {
+     "vram_mb": 10286,
+     "rss_mb": 14167.33203125
+    },
+    "server_alive": true
+   },
+   {
+    "k": 18,
+    "town": "Town04",
+    "ok": true,
+    "err": null,
+    "load_s": 2.39,
+    "before": {
+     "vram_mb": 10286,
+     "rss_mb": 14167.33203125
+    },
+    "after": {
+     "vram_mb": 10487,
+     "rss_mb": 13214.26171875
+    },
+    "server_alive": true
+   },
+   {
+    "k": 19,
+    "town": "Town03",
+    "ok": true,
+    "err": null,
+    "load_s": 2.91,
+    "before": {
+     "vram_mb": 10487,
+     "rss_mb": 13214.26171875
+    },
+    "after": {
+     "vram_mb": 10174,
+     "rss_mb": 11835.3046875
+    },
+    "server_alive": true
+   }
+  ]
+ },
+ "real_sequence_rerun": {
+  "run": "scratch/crashcheck_nochunk seed0",
+  "segfault_route": "24906",
+  "detected_after_s": 180.042,
+  "vram_at_crash_MiB": 6438,
+  "vram_peak_before_crash_MiB": 8151,
+  "retry1_status": "Failed - TickRuntime",
+  "retry1_ds": 20.91
+ },
+ "chunk10": {
+  "run": "scratch/chunk10 seed0",
+  "parts": 2,
+  "restart_cost_s": 33.7,
+  "span_min": 11.8,
+  "ds": 57.27,
+  "crashes": 0
+ }
+}

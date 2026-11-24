@@ -14,3 +14,10 @@
 - **Open:** re-analysis location for finalized runs; crash policy (route 24906 crashed CARLA 2/3 seeds while loading after Town04); evaluator --timeout 600 → 120 s?; seed allocation for the full matrix.
 - **Next:** Nitin's decisions above → Phase 1 gate (B0 on dev is the acceptance run) → Phase 2.
 
+
+## 2026-11-24 (2): Phase 1 follow-ups after B0 → Phase 1 gate
+- **Built:** D-021 crash policy (parts of ≤ 10 routes per CARLA, one retry of simulator crashes into `retry1/`, both attempts kept; `eval/seed_progress.py`), D-022 `--timeout 180`, D-023 re-analysis location (all approved); Emergency_Brake replay analysis; crash-repro harness; `scripts/diag/`; 81 tests pass.
+- **Learned:** 0 of 8 Emergency_Brake passes involved braking (6673's hazard can't trigger on a right turn; 24519's walker is commanded but doesn't move in seeds 0–1). Route 24906's segfault is state built up over ~20 routes in one CARLA (3/4 unchunked runs; 0 on fresh servers; 0/76 bare loads; 6.4 GB VRAM at crash, so not OOM). Bench2Drive's resume rewinds and overwrites. rpclib clients created before the server is up never connect. `pkill -f` can match your own shell: stop processes by PID.
+- **Numbers:** clean dev seed 11.1 min; CARLA restart 33.7 s; slowest load 41.8 s; revised seed plan ≈ 32.4 h nominal (26.9–40.1 h) incl. restarts, + ≤ 4.3 h crash allowance.
+- **Open:** b0_dev_v2 (B0 dev, 3 seeds under D-021/D-022) is to run as the reference before B1; the 10791 duplicate-collision record is to be investigated.
+- **Next:** Nitin's go-ahead → Phase 2 (oracle BEV, Frenet lattice, MPC).

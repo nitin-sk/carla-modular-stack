@@ -64,13 +64,15 @@ def stats(values: list[float]) -> dict:
 
 
 def read_seed_semantics(seed_dir: Path) -> dict[str, str]:
-    p = seed_dir / "provenance.txt"
+    # provenance.txt per evaluator folder: seed<k>/ (older runs) or seed<k>/part<NN>/, retry<n>/ (D-021)
+    text = "".join(p.read_text() for p in sorted(seed_dir.rglob("provenance.txt")))
     out = {}
-    if p.exists():
-        for key in ("tm_seed", "scenario_rng_applied"):
-            m = re.findall(rf"^{key}: (.*)$", p.read_text(), flags=re.MULTILINE)
-            if m:
-                out[key] = m[-1].strip()  # last attempt (provenance is appended per attempt)
+    for key in ("tm_seed", "scenario_rng_applied"):
+        vals = {m.strip() for m in re.findall(rf"^{key}: (.*)$", text, flags=re.MULTILINE)}
+        if len(vals) > 1:
+            raise ValueError(f"{seed_dir}: inconsistent {key} across attempts: {sorted(vals)}")
+        if vals:
+            out[key] = vals.pop()
     return out
 
 
@@ -116,6 +118,9 @@ def aggregate(run_dir: Path) -> dict:
                 if all(v is not None for v in vals):
                     entry["metrics"][".".join(path)] = stats(vals)
         out["subsets"][sub] = entry
+    # D-021: retried / still-crashed / unrecorded-crash reruns per seed (shown on every summary)
+    out["retries_per_seed"] = {k: a["retries"] for k, a in analyses.items()
+                               if any((a.get("retries") or {}).values())}
     return out
 
 
@@ -165,6 +170,14 @@ def to_markdown(agg: dict) -> str:
             notes.append(f"> {sub} / {seed}: {len(ids)} route(s) ended in a simulator/agent crash: {', '.join(ids)}")
         if e["status"] == "not comparable":
             notes.append(f"> {sub}: not aggregated: per-seed status {e['seed_status']}")
+    for seed, r in agg.get("retries_per_seed", {}).items():
+        if r.get("retried"):
+            notes.append(f"> **{seed}: {len(r['retried'])} route(s) retried once after a simulator crash (D-021)"
+                         + (" — seed-0 'official protocol' numbers include this retry" if seed == "seed0" else "")
+                         + f"**: {', '.join(r['retried'])}"
+                         + (f"; still crashed after retry: {', '.join(r['crashed_after_retry'])}" if r["crashed_after_retry"] else ""))
+        if r.get("unrecorded_crash_reruns"):
+            notes.append(f"> {seed}: unrecorded crash re-run (D-021): {', '.join(r['unrecorded_crash_reruns'])}")
     return "\n".join(lines + ([""] + notes if notes else []))
 
 

@@ -111,3 +111,116 @@ What was wrong, how was it fixed, and how do we stop that class of bug from comi
   plus a plausibility check of counts against durations. Any metric you compute yourself needs a
   test of what it means, not just that it runs.
 </details>
+
+---
+
+## Phase 1: Bench2Drive agent + B0
+
+### Q1.1 Why does a car that sees nothing score 55?
+B0 follows the route with exact pose and a speed profile, and never reacts to other actors or lights.
+On the 20 dev routes it scored **DS 54.90 ± 1.75** (3 seeds), with **RC 90.4 %** but **SR 23.3 %**
+and 11.7 infractions/km. Route 25134 completed 100 % of its route in all three seeds yet averaged DS 21.6.
+Explain how the Driving Score is computed, and why DS and SR tell such different stories here.
+
+<details><summary>Model answer</summary>
+
+- Per route, **DS = RC × P**, where RC is route completion (%) and P is the product of penalty
+  coefficients, one factor per infraction: vehicle collision 0.60, pedestrian 0.50, layout 0.65,
+  red light 0.70, and so on. The run's DS is the mean over routes, with missing routes counted as 0.
+- A route that finishes with one car hit and one red light run scores 100 × 0.6 × 0.7 = **42**.
+  25134 (T-junction, Town10HD) had 9 vehicle collisions over 3 seeds, i.e. ×0.6 three times per
+  seed (≈ 21.6).
+- **SR** only counts routes that finish with *no* penalised infraction, so it measures driving
+  *correctly*, not just *arriving*. B0 completed 15/20 routes per seed but most with collisions → SR 23 %.
+- The lesson: DS heavily rewards completion. A blind follower that keeps moving collects most of RC.
+  *Comfortably Stuck* found the same: a constant-velocity route follower scored 48.6 on Dev10.
+  So B1–B5 gains must be judged against ~55, not against 0, and SR/infractions per km matter as much as DS.
+- Also: these are **privileged, dev-only** numbers (exact pose, dense route, speed limit). They are
+  not comparable to published baselines.
+</details>
+
+### Q1.2 "53 % Emergency_Brake" for a car that never brakes for anything
+B0's Emergency_Brake ability was **53.3 %** (3/5, 3/5, 2/5 routes passed). Yet B0 has no perception.
+What actually happened on the passed routes, and what does this teach you about ability scores?
+
+<details><summary>Model answer</summary>
+
+- An ability score is just the **success rate on routes whose scenario is tagged** with that ability.
+  It says nothing about whether the hazard ever interacted with the car.
+- Recorder replays of every Emergency_Brake route-run showed:
+  - **6673 OppositeVehicleRunningRedLight (pass ×3):** the red-light runner waits in the *oncoming* lane
+    and our route turns right. The scenario computes its collision point as a straight-line intersection
+    of two near-antiparallel lanes, landing 40 m past the junction entry, in the adversary's own lane.
+    Our car never came closer than 27.2 m (trigger needs < 12 m) or below TTA 4.0 s (needs < 2.2 s), so the
+    adversary never moved. No hazard, free pass.
+  - **23469 ControlLoss (pass ×3):** no other actor. The scenario injects steering/throttle noise
+    (3 bursts of ~0.6 s). Pure pursuit recovered. A real control test, but not a braking test.
+  - **24519 ParkingCrossingPedestrian:** an instrumented rerun showed the trigger fires at t = 7.1 s in *every*
+    seed (TTA ≈ 2.1 s) and the walker is commanded to 2 m/s. In seeds 0 and 1 it never moves (speed 0.0, reproduced
+    twice for seed 0), and our car passed 3.55 m from it at 7.8 m/s → pass. In seed 2 (different blocker vehicle
+    and walker blueprint from the scenario RNG) it walks out, and we hit it → fail.
+  - **10791** (hit a background car in the junction) and **22983** (rear-ended the hard-braking lead car)
+    failed in every seed.
+- So **0 of 8 passes involved braking**. Before trusting any ability number, check in the replay
+  whether the hazard actually engaged. This is a concrete argument for the failure-analysis tooling in Phase 4.
+</details>
+
+### Q1.3 What does "seed" mean in a Bench2Drive run?
+Bench2Drive's scripts pass `--traffic-manager-seed`. We additionally set the scenario RNG to
+2000 + k, and call seed 0 "the official protocol". Why both, and why does seed 0 matter?
+
+<details><summary>Model answer</summary>
+
+- `--traffic-manager-seed` only seeds CARLA's **Traffic Manager** (background vehicle behaviour).
+- Scenario-level randomness (which vehicle/walker blueprints spawn, some timings) comes from
+  `CarlaDataProvider._random_seed`, which the evaluator **resets to 2000 at every route**. So with only the
+  TM seed varied, scenarios are identical across "seeds" and you under-estimate variance.
+- Seed k → TM seed k and scenario RNG 2000 + k. **Seed 0 reproduces the official setting exactly**
+  (TM 0, RNG 2000), so it's the only seed whose numbers are comparable to how baselines were run;
+  seeds 1–2 measure robustness.
+- Evidence the scenario RNG matters: route 24519 used a Mini Cooper blocker in seeds 0–1 but a Mercedes
+  coupe in seed 2, and the outcome flipped from pass to pedestrian collision.
+</details>
+
+### Q1.4 A simulator crash that scored differently in two seeds
+Route 24906 crashed CARLA (segfault in `load_world`) in seed 0 and in seed 2 of b0_dev. Seed 0 lost ≈ 1 DS
+to it; seed 2 lost nothing. Why? How did we find out what triggers the crash, and what did we change?
+
+<details><summary>Model answer</summary>
+
+- **Why the scores differed:** in seed 0 the client timed out and the evaluator *recorded*
+  `Failed - Simulation crashed` → 0 by the official rule. In seed 2 the evaluator process itself died
+  before recording, so our resume re-ran the route on a fresh CARLA, where it ran normally (DS 20.91). The same
+  fault was scored by *where it was noticed*, not by the agent.
+- **Diagnosis, ruling out one cause at a time:** journal: no OOM killer, no NVIDIA Xid. VRAM logged at 1 Hz in a
+  rerun that crashed again: 6.4 GB of 12 at the moment of the crash, so not GPU memory. Fresh CARLA Town04→Town03:
+  0/8 crashes, so not the map pair. Bare `load_world` replays of the 20-town sequence: 0 crashes in 76 loads
+  (though VRAM drifted 8.3 → 10.4 GB). The real evaluator sequence: 3 crashes in 4 runs, always as the 20th route
+  in one process; 0 crashes on fresh processes. So it's state built up from running routes in one server.
+- **Changes (D-021, D-022):** at most 10 routes per CARLA process (measured restart cost 33.7 s), one retry of
+  `Simulation crashed` routes on a fresh CARLA with both attempts kept and the retry count reported, never
+  retrying agent crashes, and `--timeout` 600 → 180 s (it only detects hangs; the slowest whole route was 95 s).
+- **Process lesson:** Bench2Drive's own resume rewinds to the first failed record and overwrites it, so
+  "just resume" would silently drop first attempts and re-run agent crashes. Read the evaluator before trusting it.
+</details>
+
+### Q1.5 Does the car actually receive your controls?
+A paper on Bench2Drive (arXiv 2610.21741) reports that baseline agents' steering is partly overridden
+by a PID controller. How did we verify that our B0 numbers reflect *our* controller, and what did
+the check find?
+
+<details><summary>Model answer</summary>
+
+- **Static check:** the override is in Bench2DriveZoo's `team_code/pid_controller.py` (used by UniAD/VAD
+  agents), not in the evaluator. Our agent imports nothing from `team_code`, and `run_step` returns
+  `carla.VehicleControl` from our own pure pursuit + PID. The evaluator applies it unchanged
+  (`ego.apply_control`, scenario_manager line 199).
+- **Runtime check:** compared the CARLA recorder's per-frame ego controls with our tick logs for all
+  20 routes (seed 1). After aligning a fixed **11-frame** recorder lead-in, **19/20 routes matched
+  exactly on every frame** (26,447 frames, max difference 0.0).
+- The exception, **ControlLoss route 23469**: 34 of 370 frames differed (steer ≤ 0.10, throttle ≤ 0.053,
+  brake never) in 3 bursts of 11–12 frames. That's the scenario's own noise injection, which runs *after*
+  the agent's control each tick. Intended, and the same for every agent.
+- Why it matters: comparing a stack whose steering is silently overridden to one whose isn't would
+  not be like-with-like.
+</details>

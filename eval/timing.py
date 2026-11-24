@@ -33,10 +33,10 @@ DEV_FILE = Path(__file__).resolve().parent / "dev20.json"
 
 def load_events(run_dir: Path) -> list[dict]:
     ev = []
-    for f in sorted(Path(run_dir).glob("seed*/route_timing.jsonl")):
+    for f in sorted(Path(run_dir).glob("seed*/**/route_timing.jsonl")):  # seed dir or its part/retry dirs
         for line in f.read_text().splitlines():
             if line.strip():
-                ev.append({**json.loads(line), "seed_dir": f.parent.name})
+                ev.append({**json.loads(line), "seed_dir": next(q.name for q in [f.parent, *f.parents] if q.name.startswith("seed"))})
     return ev
 
 

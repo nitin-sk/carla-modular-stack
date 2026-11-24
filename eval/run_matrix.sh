@@ -2,8 +2,11 @@
 # run_matrix.sh: run one configuration over a route set for several seeds, analyse each seed on its own,
 # then aggregate to mean ± spread (Phase 1; review note: seeds must not be pooled).
 #
-#   results/<name>/seed<k>/   results.json, recorder/*.log.zst, ticks/, provenance.txt, <config>.yaml,
-#                             analysis.{json,md}          (one eval/run_b2d.sh run per seed, resumed on crashes)
+#   results/<name>/seed<k>/   route_set.json, analysis.{json,md}
+#     part<NN>/               one eval/run_b2d.sh run each (fresh CARLA, explicit route list of at most --chunk routes):
+#                             results.json, recorder/*.log.zst, ticks/, provenance.txt, <config>.yaml, evaluator.log
+#     retry1/                 one retry of routes whose first attempt was "Simulation crashed" (D-021)
+#   --timeout (default 180 s, D-022) is the client/watchdog timeout; --chunk (D-021) caps routes per CARLA process.
 #   results/<name>/summary.{json,md}                       (eval/aggregate_seeds.py)
 #
 # Names (D-018): real runs are b<k>_<label> (e.g. b0_dev, b3_full) and get FINALIZED when all seeds are done:
@@ -27,12 +30,17 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 cd "$REPO"
-NAME="" CONFIG="" SET=dev SEEDS="0" AGENT=agent/b2d_agent.py PORT=30000 TM_PORT=50000 MAX_STALLS=3
+# analyze.py imports Bench2Drive's ability tools, which need CARLA's PythonAPI (`agents`) and map files.
+# Set them here instead of relying on the caller's shell (a missing PYTHONPATH once stopped a run after seed 0).
+export CARLA_ROOT=${CARLA_ROOT:-$HOME/av/carla}
+export PYTHONPATH="$CARLA_ROOT/PythonAPI/carla${PYTHONPATH:+:$PYTHONPATH}"
+NAME="" CONFIG="" SET=dev SEEDS="0" AGENT=agent/b2d_agent.py PORT=30000 TM_PORT=50000 MAX_STALLS=3 TIMEOUT=180 CHUNK=10  # max routes per CARLA process (D-021; 0 = no limit)
 while [ $# -gt 0 ]; do
   case $1 in
     --name) NAME=$2; shift 2 ;;    --config) CONFIG=$2; shift 2 ;;   --set) SET=$2; shift 2 ;;
     --seeds) SEEDS=$2; shift 2 ;;  --agent) AGENT=$2; shift 2 ;;     --port) PORT=$2; shift 2 ;;
     --tm-port) TM_PORT=$2; shift 2 ;; --max-stalls) MAX_STALLS=$2; shift 2 ;;
+    --timeout) TIMEOUT=$2; shift 2 ;; --chunk) CHUNK=$2; shift 2 ;;
     *) echo "unknown arg $1"; exit 2 ;;
   esac
 done
@@ -79,17 +87,6 @@ EOF
 SUBSET=$(subset_for "$SET")
 EXPECTED=$( [ -z "$SUBSET" ] && echo 220 || echo "$SUBSET" | tr ',' '\n' | wc -l )
 
-progress() {  # "<done> <total>" from the evaluator checkpoint, or "0 0"
-  python - "$1" <<'EOF'
-import json, sys
-from pathlib import Path
-p = Path(sys.argv[1]) / "results.json"
-if not p.exists():
-    print("0 0"); sys.exit()
-c = json.loads(p.read_text())["_checkpoint"]
-print(*c.get("progress", [0, 0]))
-EOF
-}
 
 df -h "$REPO" | tail -1 | awk '{print "disk free before run: " $4}'
 mkdir -p "$RUN_DIR"
@@ -99,25 +96,34 @@ for s in $SEEDS; do
   # Record the INTENDED route set before running, so analysis can tell "missing after retries"
   # (counts 0, official rule) from "not run" (never part of this run). Must not change on resume.
   python eval/write_route_set.py "$OUT/route_set.json" "$SET" "$SUBSET"
-  stalls=0; attempt=0
+  # D-021: every evaluator invocation is a fresh CARLA writing to its own part folder with an explicit list of the
+  # routes that have no record yet (at most CHUNK of them). Bench2Drive's --resume is never relied on: it rewinds
+  # to the first failed record and overwrites it. Then ONE retry of "Simulation crashed" routes (retry1/).
+  stalls=0; part=$(find "$OUT" -maxdepth 1 -name 'part*' -type d | wc -l)
   while :; do
-    read -r done_before total < <(progress "$OUT")
-    if [ "$total" -gt 0 ] && [ "$done_before" -ge "$total" ]; then break; fi
-    attempt=$((attempt + 1))
-    echo "[run_matrix] $NAME seed $s: attempt $attempt ($done_before/$EXPECTED routes done)"
-    eval/run_b2d.sh --routes "$ROUTES" ${SUBSET:+--subset "$SUBSET"} --agent "$AGENT" --config "$CONFIG" \
-      --seed "$s" --port "$PORT" --tm-port "$TM_PORT" --out "$OUT" > /dev/null 2>&1 || true
-    read -r done_after total < <(progress "$OUT")
-    if [ "$done_after" -le "$done_before" ]; then
+    chunk=$(python eval/seed_progress.py remaining "$OUT" "$CHUNK")
+    [ -n "$chunk" ] || break
+    part=$((part + 1)); P=$(printf "%s/part%02d" "$OUT" "$part")
+    before=$(python eval/seed_progress.py recorded "$OUT")
+    echo "[run_matrix] $NAME seed $s: part $part ($before/$EXPECTED recorded; $(echo "$chunk" | tr ',' '\n' | wc -l) routes in this part)"
+    eval/run_b2d.sh --routes "$ROUTES" --subset "$chunk" --agent "$AGENT" --config "$CONFIG" \
+      --seed "$s" --port "$PORT" --tm-port "$TM_PORT" --timeout "$TIMEOUT" --out "$P" > /dev/null 2>&1 || true
+    after=$(python eval/seed_progress.py recorded "$OUT")
+    if [ "$after" -le "$before" ]; then
       stalls=$((stalls + 1))
-      echo "[run_matrix]   no progress (stall $stalls/$MAX_STALLS), see $OUT/evaluator.log"
+      echo "[run_matrix]   no progress (stall $stalls/$MAX_STALLS), see $P/evaluator.log"
       [ "$stalls" -ge "$MAX_STALLS" ] && { echo "[run_matrix]   giving up on seed $s: remaining routes count as missing (0)"; break; }
     else
       stalls=0
     fi
   done
-  read -r d t < <(progress "$OUT")
-  echo "[run_matrix] seed $s finished: $d/$t routes recorded"
+  crashed=$(python eval/seed_progress.py simcrash "$OUT")
+  if [ -n "$crashed" ] && [ ! -d "$OUT/retry1" ]; then
+    echo "[run_matrix] seed $s: retrying simulator crashes once on a fresh CARLA (D-021): $crashed"
+    eval/run_b2d.sh --routes "$ROUTES" --subset "$crashed" --agent "$AGENT" --config "$CONFIG" \
+      --seed "$s" --port "$PORT" --tm-port "$TM_PORT" --timeout "$TIMEOUT" --out "$OUT/retry1" > /dev/null 2>&1 || true
+  fi
+  echo "[run_matrix] seed $s finished: $(python eval/seed_progress.py recorded "$OUT")/$EXPECTED routes recorded"
   python eval/analyze.py "$OUT" --out "$OUT/analysis.json" > /dev/null
 done
 
