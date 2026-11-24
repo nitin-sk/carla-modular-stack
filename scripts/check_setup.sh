@@ -21,15 +21,23 @@ echo "        session: ${XDG_SESSION_TYPE:-unknown}"
 
 echo "== OpenGL renderer"
 if command -v glxinfo >/dev/null; then
+  # On a hybrid laptop the desktop default is the iGPU; that's normal. What matters is that
+  # PRIME offload reaches the NVIDIA GPU. (CARLA itself uses Vulkan, not GL.)
   r=$(glxinfo -B 2>/dev/null | grep 'OpenGL renderer' | cut -d: -f2-)
-  [[ "$r" == *NVIDIA* ]] && pass "$r" || fail "renderer is '$r' (want NVIDIA)"
+  echo "        desktop default GL renderer:$r"
+  r=$(__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia glxinfo -B 2>/dev/null | grep 'OpenGL renderer' | cut -d: -f2-)
+  [[ "$r" == *NVIDIA* ]] && pass "PRIME offload GL renderer:$r" || fail "PRIME offload renderer is '$r' (want NVIDIA)"
 else warn "glxinfo missing (sudo apt install mesa-utils)"; fi
 
 echo "== Vulkan devices"
 if command -v vulkaninfo >/dev/null; then
-  v=$(vulkaninfo --summary 2>/dev/null | grep -E 'deviceName|deviceType' | paste - - | sed 's/  */ /g')
-  echo "$v" | sed 's/^/        /'
-  echo "$v" | grep -q 'DISCRETE_GPU.*NVIDIA\|NVIDIA.*DISCRETE_GPU' && pass "NVIDIA discrete GPU visible to Vulkan" || fail "no NVIDIA discrete Vulkan device"
+  # Device ORDER matters: UE4 takes device 0. Here Intel enumerates first, hence D-002.
+  vulkaninfo --summary 2>/dev/null | grep -E 'deviceName' | sed 's/^ */        device: /'
+  v=$(VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json vulkaninfo --summary 2>/dev/null | grep -E 'deviceName|deviceType')
+  n=$(echo "$v" | grep -c deviceName)
+  [ "$n" -eq 1 ] && echo "$v" | grep -q NVIDIA && echo "$v" | grep -q DISCRETE_GPU \
+    && pass "with VK_ICD_FILENAMES=nvidia_icd.json: exactly 1 device, the NVIDIA dGPU" \
+    || fail "VK_ICD_FILENAMES pinning does not yield exactly one NVIDIA device"
 else warn "vulkaninfo missing (sudo apt install vulkan-tools)"; fi
 
 echo "== CPU / RAM / disk"

@@ -13,8 +13,8 @@ Status key: ✅ pass · ⚠️ pass with caveat or workaround · ❌ fail · ⏳
 | 4 | Driver | `nvidia-smi`, `/proc/driver/nvidia/version` | 595.99.02, **open** kernel module (`nvidia-driver-595-open`), CUDA 13.2 driver API | ✅ meets Blackwell's need for 570+; CARLA stability untested (pitfall #1) |
 | 5 | Hybrid graphics | `lspci`, `prime-select query` | Intel Arrow Lake iGPU + NVIDIA dGPU; PRIME profile = `nvidia` | ✅ |
 | 6 | Display session | `$XDG_SESSION_TYPE` | **Wayland** (with Xwayland on `:1`) | ⚠️ CARLA's window runs via Xwayland; we'll mostly run `-RenderOffScreen` anyway |
-| 7 | Which GPU renders GL | `glxinfo -B` | `mesa-utils` not installed (needs sudo; Nitin to run) | ⏳ indirect evidence OK: CARLA process holds ~5.6 GB on the RTX (`nvidia-smi`) |
-| 8 | Vulkan devices | `vulkaninfo --summary` | `vulkan-tools` not installed. Indirect evidence: `libvulkan1` present, `/usr/share/vulkan/icd.d/nvidia_icd.json` → `libGLX_nvidia.so.0`, API 1.4.329 | ⏳ needs `sudo apt install vulkan-tools` |
+| 7 | Which GPU renders GL | `glxinfo -B` | desktop default: Mesa Intel (normal on Wayland hybrid). With PRIME offload (`__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia`): NVIDIA RTX 5070 Ti, OpenGL 4.6.0 NVIDIA 595.99.02 | ✅ |
+| 8 | Vulkan devices | `vulkaninfo --summary` | device order: **0 = Intel iGPU**, 1 = NVIDIA RTX (discrete), 2 = llvmpipe (CPU). With `VK_ICD_FILENAMES=…/nvidia_icd.json`: exactly one device, the RTX | ✅ (and explains D-002: UE4 took device 0) |
 | 9 | CPU | `lscpu` | Intel Core Ultra 9 275HX, 24 cores / 24 threads (no SMT), up to 5.4 GHz | ✅ |
 | 10 | RAM / swap | `free -h` | 30 GiB RAM, 8 GiB swap file | ✅ |
 | 11 | Disk | `df -h /` | `/` is 590 GB, **491 GB free** | ✅ (partition is 590 GB, not ~700 GB; the 250 GB project budget still fits) |
@@ -86,7 +86,7 @@ libraries. The *driver* (CUDA 13.2 API) is backward-compatible with cu128 wheels
 1. ✅ Miniforge installed in `~/miniforge3` (conda 26.9.4); env `av` (Python 3.10.22). `CARLA_ROOT` and `PYTHONPATH` are set as conda env vars (active only inside `av`). Package list in `docs/env_av_freeze.txt`.
 2. ✅ CARLA 0.9.15 + AdditionalMaps installed (sizes verified against server Content-Length).
 3. ✅ Wrong-GPU rendering fixed with `VK_ICD_FILENAMES` (D-002).
-4. ⏳ `sudo apt install mesa-utils vulkan-tools` needs Nitin's password. Diagnostic only; then rerun `scripts/check_setup.sh`.
+4. ✅ `mesa-utils` + `vulkan-tools` installed by Nitin; `scripts/check_setup.sh` all PASS.
 
 ## How to launch CARLA (canonical)
 ```bash

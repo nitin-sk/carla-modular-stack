@@ -16,7 +16,7 @@ Each entry records a choice between real alternatives. Format: context, options 
 **Options considered:** (a) `-prefernvidia` flag; (b) PRIME offload env vars (`__NV_PRIME_RENDER_OFFLOAD=1`, `__VK_LAYER_NV_optimus=NVIDIA_only`); (c) `VK_ICD_FILENAMES` pointing only at the NVIDIA ICD; (d) Docker image.
 **Decision:** (c), plus `-RenderOffScreen` (headless, sidesteps Wayland) and `-nosound`.
 **Why:** (c) is the most direct and verifiable: the Vulkan loader physically can't see any other device, so UE4 has nothing else to pick. Verified: 5,655 MiB on the RTX, 99 % utilisation. Process-local, so no sudo and no system change.
-**Trade-offs / risks:** path is hard-coded to `/usr/share/vulkan/icd.d/nvidia_icd.json`; newer Vulkan loaders prefer `VK_DRIVER_FILES` (the old name still works with loader 1.3.275). Didn't test (a) or (b), so we can't say they'd fail.
+**Trade-offs / risks:** path is hard-coded to `/usr/share/vulkan/icd.d/nvidia_icd.json`; newer Vulkan loaders prefer `VK_DRIVER_FILES` (the old name still works with loader 1.3.275). Didn't test (a) or (b), so we can't say they'd fail. **Confirmed later with `vulkaninfo`:** the loader enumerates Intel as device 0, NVIDIA as 1, llvmpipe as 2, and UE4 took device 0.
 **How we'll know it was right:** soak test (`scripts/soak_test.sh`) ≥ 10 min with no crash and GPU memory on the RTX.
 **Interview soundbite:** "On a hybrid-graphics laptop CARLA silently rendered on the wrong GPU. It still 'worked', just slowly. I caught it because GPU memory didn't move, traced it to Vulkan device selection, and pinned the loader to the NVIDIA driver."
 
