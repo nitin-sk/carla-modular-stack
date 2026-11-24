@@ -1,0 +1,309 @@
+{
+  "route_id": "24906",
+  "save_name": "RouteScenario_24906_rep0_Town03_Accident_1_1_11_24_01_15_25",
+  "all_pass": true,
+  "checks": [
+    {
+      "check": "ego vs route start",
+      "value_m": 7.62939453125e-05,
+      "threshold_m": 2.0,
+      "pass": true
+    },
+    {
+      "check": "ego on a lane (worst sample)",
+      "value_m": 7.62939453125e-05,
+      "threshold_m": 2.0,
+      "pass": true
+    },
+    {
+      "check": "ego bbox centroid (worst sample)",
+      "value_m": 0.006340141616682375,
+      "threshold_m": 1.5,
+      "pass": true
+    },
+    {
+      "check": "route points on map lanes (max)",
+      "value_m": 0.2801722466826573,
+      "threshold_m": 0.5,
+      "pass": true
+    },
+    {
+      "check": "route vs XML keypoints (max)",
+      "value_m": 1.1450947488508725,
+      "threshold_m": 3.0,
+      "pass": true
+    },
+    {
+      "check": "vehicles to lane centre (worst-sample median)",
+      "value_m": 1.067819018025191,
+      "threshold_m": 1.5,
+      "pass": true
+    },
+    {
+      "check": "vehicles bbox centroid (max)",
+      "value_m": 0.10948172222027476,
+      "threshold_m": 1.5,
+      "pass": true
+    },
+    {
+      "check": "traffic-light trigger vs stop waypoints (max)",
+      "value_m": 1.7385653616054957,
+      "threshold_m": 10.0,
+      "pass": true
+    },
+    {
+      "check": "stop-sign trigger vs driving lane (max)",
+      "value_m": 1.459871313210165,
+      "threshold_m": 10.0,
+      "pass": true
+    }
+  ],
+  "static": {
+    "map": "Carla/Maps/Town03",
+    "world_map": "Carla/Maps/Town03",
+    "ego_vs_route_start_m": 7.62939453125e-05,
+    "route_on_map_m": {
+      "n": 22,
+      "median": 0.2637833105919588,
+      "p95": 0.27515172325077286,
+      "max": 0.2801722466826573
+    },
+    "route_vs_xml_m": {
+      "n": 68,
+      "median": 0.14348338014808132,
+      "p95": 0.4900085449598761,
+      "max": 1.1450947488508725
+    },
+    "INFO_physics_wheels_frame_shift_m": 0.04158386877272739,
+    "INFO_physics_wheels_shift_xy": [
+      0.04158386230469091,
+      -2.319335936817879e-05
+    ],
+    "traffic_light_trigger_vs_stop_wp_m": {
+      "n": 38,
+      "median": 0.3436235451528733,
+      "p95": 1.7346385992880806,
+      "max": 1.7385653616054957
+    },
+    "INFO_traffic_light_pole_vs_stop_wp_m": {
+      "n": 38,
+      "median": 31.45966531240012,
+      "p95": 39.27632441431945,
+      "max": 43.30728580325835
+    },
+    "stop_sign_trigger_vs_lane_m": {
+      "n": 20,
+      "median": 0.0681559785418128,
+      "p95": 0.3389857909692696,
+      "max": 1.459871313210165
+    }
+  },
+  "samples": [
+    {
+      "tick": 1,
+      "ego_on_lane_m": 6.103515625e-05,
+      "ego_bbox_centroid_m": 0.006340141616682375,
+      "ego_vs_nearest_route_pt_m": 7.62939453125e-05,
+      "vehicles_to_lane_m": {
+        "n": 3,
+        "median": 1.067819018025191,
+        "p95": 1.0678368549902046,
+        "max": 1.067838836875206
+      },
+      "vehicles_bbox_centroid_m": {
+        "n": 3,
+        "median": 0.10875208218614536,
+        "p95": 0.10895875428381778,
+        "max": 0.10898171785022583
+      },
+      "INFO_vehicles_dist_to_ego_m": {
+        "n": 3,
+        "median": 46.23957050939833,
+        "p95": 50.181531535570336,
+        "max": 50.619527205145005
+      },
+      "walkers_to_lane_m": {
+        "n": 0
+      },
+      "INFO_fingerprint": [
+        "vehicle.dodge.charger_police_2020@226,-176",
+        "vehicle.dodge.charger_police_2020@231,-162",
+        "vehicle.lincoln.mkz_2020@229,-167"
+      ]
+    },
+    {
+      "tick": 20,
+      "ego_on_lane_m": 7.62939453125e-05,
+      "ego_bbox_centroid_m": 0.0062942516442500126,
+      "ego_vs_nearest_route_pt_m": 7.62939453125e-05,
+      "vehicles_to_lane_m": {
+        "n": 11,
+        "median": 0.1258364321296398,
+        "p95": 1.0675764675893369,
+        "max": 1.0677302792714738
+      },
+      "vehicles_bbox_centroid_m": {
+        "n": 11,
+        "median": 0.006323828414581589,
+        "p95": 0.1094797833345648,
+        "max": 0.10948172222027476
+      },
+      "INFO_vehicles_dist_to_ego_m": {
+        "n": 11,
+        "median": 26.074730034902494,
+        "p95": 73.34855803834614,
+        "max": 74.68441071678382
+      },
+      "walkers_to_lane_m": {
+        "n": 0
+      },
+      "INFO_fingerprint": [
+        "vehicle.chevrolet.impala@217,-192",
+        "vehicle.dodge.charger_2020@206,-197",
+        "vehicle.dodge.charger_police_2020@226,-176",
+        "vehicle.dodge.charger_police_2020@231,-162",
+        "vehicle.lincoln.mkz_2017@177,-197",
+        "vehicle.lincoln.mkz_2017@205,-193",
+        "vehicle.lincoln.mkz_2017@245,-146",
+        "vehicle.lincoln.mkz_2017@249,-146",
+        "vehicle.lincoln.mkz_2020@177,-194",
+        "vehicle.lincoln.mkz_2020@229,-167",
+        "vehicle.nissan.patrol_2021@215,-189"
+      ]
+    },
+    {
+      "tick": 100,
+      "ego_on_lane_m": 7.62939453125e-05,
+      "ego_bbox_centroid_m": 0.0062942516442500126,
+      "ego_vs_nearest_route_pt_m": 7.62939453125e-05,
+      "vehicles_to_lane_m": {
+        "n": 11,
+        "median": 0.3128408112115219,
+        "p95": 1.0675764675893369,
+        "max": 1.0677302792714738
+      },
+      "vehicles_bbox_centroid_m": {
+        "n": 11,
+        "median": 0.006323828414581589,
+        "p95": 0.1094797833345648,
+        "max": 0.10948172222027476
+      },
+      "INFO_vehicles_dist_to_ego_m": {
+        "n": 11,
+        "median": 30.65891921179862,
+        "p95": 52.41742219929226,
+        "max": 54.21547201180426
+      },
+      "walkers_to_lane_m": {
+        "n": 0
+      },
+      "INFO_fingerprint": [
+        "vehicle.dodge.charger_2020@220,-190",
+        "vehicle.dodge.charger_police_2020@226,-176",
+        "vehicle.dodge.charger_police_2020@231,-162",
+        "vehicle.ford.mustang@179,-197",
+        "vehicle.lincoln.mkz_2017@203,-197",
+        "vehicle.lincoln.mkz_2017@211,-191",
+        "vehicle.lincoln.mkz_2017@238,-176",
+        "vehicle.lincoln.mkz_2017@242,-175",
+        "vehicle.lincoln.mkz_2020@181,-194",
+        "vehicle.lincoln.mkz_2020@229,-167",
+        "vehicle.nissan.patrol_2021@220,-185"
+      ]
+    },
+    {
+      "tick": 400,
+      "ego_on_lane_m": 7.62939453125e-05,
+      "ego_bbox_centroid_m": 0.0062942516442500126,
+      "ego_vs_nearest_route_pt_m": 7.62939453125e-05,
+      "vehicles_to_lane_m": {
+        "n": 17,
+        "median": 0.21811011775727435,
+        "p95": 1.0674841805800548,
+        "max": 1.0677302792714738
+      },
+      "vehicles_bbox_centroid_m": {
+        "n": 17,
+        "median": 0.004315488297499751,
+        "p95": 0.10947862000313884,
+        "max": 0.10948172222027476
+      },
+      "INFO_vehicles_dist_to_ego_m": {
+        "n": 17,
+        "median": 31.843469289521956,
+        "p95": 55.891104533869,
+        "max": 61.270247394396144
+      },
+      "walkers_to_lane_m": {
+        "n": 0
+      },
+      "INFO_fingerprint": [
+        "vehicle.audi.tt@214,-201",
+        "vehicle.audi.tt@245,-165",
+        "vehicle.chevrolet.impala@177,-204",
+        "vehicle.chevrolet.impala@182,-208",
+        "vehicle.chevrolet.impala@227,-181",
+        "vehicle.dodge.charger_2020@214,-193",
+        "vehicle.dodge.charger_police_2020@226,-176",
+        "vehicle.dodge.charger_police_2020@231,-162",
+        "vehicle.lincoln.mkz_2017@142,-201",
+        "vehicle.lincoln.mkz_2017@149,-205",
+        "vehicle.lincoln.mkz_2017@212,-191",
+        "vehicle.lincoln.mkz_2017@240,-170",
+        "vehicle.lincoln.mkz_2020@181,-194",
+        "vehicle.lincoln.mkz_2020@189,-197",
+        "vehicle.lincoln.mkz_2020@229,-167",
+        "vehicle.nissan.patrol_2021@220,-185",
+        "vehicle.nissan.patrol_2021@222,-201"
+      ]
+    },
+    {
+      "tick": 1000,
+      "ego_on_lane_m": 7.62939453125e-05,
+      "ego_bbox_centroid_m": 0.0062942516442500126,
+      "ego_vs_nearest_route_pt_m": 7.62939453125e-05,
+      "vehicles_to_lane_m": {
+        "n": 19,
+        "median": 0.16282656382468563,
+        "p95": 1.0674534182436273,
+        "max": 1.0677302792714738
+      },
+      "vehicles_bbox_centroid_m": {
+        "n": 19,
+        "median": 0.028108597060609496,
+        "p95": 0.10947823222599684,
+        "max": 0.10948172222027476
+      },
+      "INFO_vehicles_dist_to_ego_m": {
+        "n": 19,
+        "median": 32.57347213696903,
+        "p95": 74.34799862325194,
+        "max": 79.00655357943087
+      },
+      "walkers_to_lane_m": {
+        "n": 0
+      },
+      "INFO_fingerprint": [
+        "vehicle.dodge.charger_2020@166,-208",
+        "vehicle.dodge.charger_2020@224,-196",
+        "vehicle.dodge.charger_police_2020@226,-176",
+        "vehicle.dodge.charger_police_2020@231,-162",
+        "vehicle.ford.mustang@154,-203",
+        "vehicle.lincoln.mkz_2017@212,-191",
+        "vehicle.lincoln.mkz_2020@181,-194",
+        "vehicle.lincoln.mkz_2020@198,-197",
+        "vehicle.lincoln.mkz_2020@229,-167",
+        "vehicle.lincoln.mkz_2020@249,-148",
+        "vehicle.mercedes.coupe_2020@243,-160",
+        "vehicle.mini.cooper_s_2021@126,-205",
+        "vehicle.mini.cooper_s_2021@200,-208",
+        "vehicle.nissan.patrol_2021@113,-202",
+        "vehicle.nissan.patrol_2021@176,-197",
+        "vehicle.nissan.patrol_2021@184,-204",
+        "vehicle.nissan.patrol_2021@220,-185",
+        "vehicle.nissan.patrol_2021@221,-189",
+        "vehicle.nissan.patrol_2021@236,-187"
+      ]
+    }
+  ]
+}

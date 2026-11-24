@@ -35,6 +35,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.config import load_config, privileged_label
 from eval.b2d import EVAL_ROUTES, _ability_module, load_routes, official_ability_map
+from eval.immutability import assert_writable
 
 DEV_FILE = Path(__file__).resolve().parent / "dev20.json"
 CACHE_DIR = Path(__file__).resolve().parent / "cache"
@@ -359,6 +360,7 @@ def main() -> int:
         ap.error("give at least one results directory")
     res = analyze(args.dirs, Path(args.routes), Path(args.dev))
     out = Path(args.out or Path(args.dirs[0]) / "analysis.json")
+    assert_writable(out)  # finalized runs are immutable (D-018)
     out.write_text(json.dumps(res, indent=2))
     md = to_markdown(res)
     out.with_suffix(".md").write_text(md + "\n")

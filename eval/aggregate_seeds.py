@@ -30,6 +30,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.config import privileged_label
 from eval.analyze import reportable
+from eval.immutability import assert_writable
 
 SUBSETS = ("all", "heldout", "dev")
 METRICS = [  # (key path, label, scale, decimals)
@@ -172,6 +173,7 @@ def main() -> int:
     ap.add_argument("run_dir")
     args = ap.parse_args()
     run_dir = Path(args.run_dir)
+    assert_writable(run_dir / "summary.json")  # finalized runs are immutable (D-018)
     agg = aggregate(run_dir)
     (run_dir / "summary.json").write_text(json.dumps(agg, indent=2))
     md = to_markdown(agg)

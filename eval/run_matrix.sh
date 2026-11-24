@@ -6,6 +6,10 @@
 #                             analysis.{json,md}          (one eval/run_b2d.sh run per seed, resumed on crashes)
 #   results/<name>/summary.{json,md}                       (eval/aggregate_seeds.py)
 #
+# Names (D-018): real runs are b<k>_<label> (e.g. b0_dev, b3_full) and get FINALIZED when all seeds are done:
+# MANIFEST.sha256 + read-only (eval/finalize_run.sh), after which nothing may write there without Nitin's OK.
+# Everything else (diagnostics, plumbing, --config none, --set ids:...) must be named scratch/<label>.
+#
 # Route sets (all from the official v0.0.4 220-route file):
 #   dev      the frozen 20-route dev subset (eval/dev20.json, D-012). The ONLY set used for tuning
 #   heldout  the other 200 routes
@@ -18,6 +22,7 @@
 # Usage:
 #   eval/run_matrix.sh --name b0_dev --config configs/b0.yaml --set dev --seeds "0 1 2"
 #   eval/run_matrix.sh --name b0_full --config configs/b0.yaml --set all --seeds "0 1 2"
+#   eval/run_matrix.sh --name scratch/plumbing --config none --agent scripts/align_check_agent.py --set ids:24906
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -34,6 +39,18 @@ done
 [ -n "$NAME" ] && [ -n "$CONFIG" ] || { echo "need --name and --config (use --config none only for diagnostics)"; exit 2; }
 ROUTES=leaderboard/data/bench2drive_0.0.4_val.xml
 RUN_DIR="$REPO/results/$NAME"
+
+# ---- naming policy + immutability (D-018)
+if [[ "$NAME" == scratch/* ]]; then
+  REAL=0
+elif [[ "$NAME" =~ ^b[0-5](_[A-Za-z0-9.-]+)*$ ]]; then
+  REAL=1
+  [ "$CONFIG" != none ] || { echo "real runs need a config; use --name scratch/... for diagnostics"; exit 2; }
+  [[ "$SET" != ids:* ]] || { echo "--set ids:... is for debugging only; use --name scratch/..."; exit 2; }
+else
+  echo "--name must be b<k>_<label> (real run) or scratch/<label> (anything else)"; exit 2
+fi
+[ -f "$RUN_DIR/MANIFEST.sha256" ] && { echo "$RUN_DIR is finalized and immutable (D-018); ask Nitin before touching it."; exit 2; }
 
 subset_for() {  # prints a comma-separated id list, or "" for all routes
   python - "$1" <<'EOF'
@@ -107,4 +124,5 @@ done
 python eval/aggregate_seeds.py "$RUN_DIR"
 echo
 echo "[run_matrix] per-seed: $RUN_DIR/seed*/analysis.md | aggregate: $RUN_DIR/summary.md"
+if [ "$REAL" = 1 ]; then eval/finalize_run.sh "$RUN_DIR"; fi
 df -h "$REPO" | tail -1 | awk '{print "disk free after run: " $4}'; du -sh "$RUN_DIR"

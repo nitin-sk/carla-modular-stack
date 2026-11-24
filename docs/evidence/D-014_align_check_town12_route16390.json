@@ -1,0 +1,229 @@
+{
+  "route_id": "16390",
+  "save_name": "RouteScenario_16390_rep0_Town12_VanillaSignalizedTurnEncounterRedLight_1_None_11_24_00_48_15",
+  "all_pass": true,
+  "checks": [
+    {
+      "check": "ego vs route start",
+      "value_m": 0.0,
+      "threshold_m": 2.0,
+      "pass": true
+    },
+    {
+      "check": "ego on a lane (worst sample)",
+      "value_m": 0.0,
+      "threshold_m": 2.0,
+      "pass": true
+    },
+    {
+      "check": "ego bbox centroid (worst sample)",
+      "value_m": 0.0077466574351731194,
+      "threshold_m": 1.5,
+      "pass": true
+    },
+    {
+      "check": "route points on map lanes (max)",
+      "value_m": 0.1550346794095134,
+      "threshold_m": 0.5,
+      "pass": true
+    },
+    {
+      "check": "route vs XML keypoints (max)",
+      "value_m": 1.0452087898293025,
+      "threshold_m": 3.0,
+      "pass": true
+    },
+    {
+      "check": "vehicles to lane centre (worst-sample median)",
+      "value_m": 0.09653119727348745,
+      "threshold_m": 1.5,
+      "pass": true
+    },
+    {
+      "check": "vehicles bbox centroid (max)",
+      "value_m": 0.03273351335870944,
+      "threshold_m": 1.5,
+      "pass": true
+    },
+    {
+      "check": "traffic-light trigger vs stop waypoints (max)",
+      "value_m": 1.7504406101859635,
+      "threshold_m": 10.0,
+      "pass": true
+    },
+    {
+      "check": "stop-sign trigger vs driving lane (max)",
+      "value_m": 0.8003791915609766,
+      "threshold_m": 10.0,
+      "pass": true
+    }
+  ],
+  "static": {
+    "map": "Carla/Maps/Town12/Town12",
+    "world_map": "Carla/Maps/Town12/Town12",
+    "ego_vs_route_start_m": 0.0,
+    "route_on_map_m": {
+      "n": 11,
+      "median": 0.0,
+      "p95": 0.15478630474909078,
+      "max": 0.1550346794095134
+    },
+    "route_vs_xml_m": {
+      "n": 18,
+      "median": 0.07766828109043875,
+      "p95": 0.5300522042658725,
+      "max": 1.0452087898293025
+    },
+    "INFO_physics_wheels_frame_shift_m": 5830.925429885282,
+    "INFO_physics_wheels_shift_xy": [
+      -2999.9593359375,
+      -4999.99353515625
+    ],
+    "traffic_light_trigger_vs_stop_wp_m": {
+      "n": 1101,
+      "median": 0.0001220703125,
+      "p95": 1.6250183423662266,
+      "max": 1.7504406101859635
+    },
+    "INFO_traffic_light_pole_vs_stop_wp_m": {
+      "n": 1101,
+      "median": 16.82846777557111,
+      "p95": 26.55345603464461,
+      "max": 56.88880860214051
+    },
+    "stop_sign_trigger_vs_lane_m": {
+      "n": 609,
+      "median": 0.0,
+      "p95": 0.027879218066480728,
+      "max": 0.8003791915609766
+    }
+  },
+  "samples": [
+    {
+      "tick": 1,
+      "ego_on_lane_m": 0.0,
+      "ego_bbox_centroid_m": 0.0077466574351731194,
+      "ego_vs_nearest_route_pt_m": 0.0,
+      "vehicles_to_lane_m": {
+        "n": 0
+      },
+      "vehicles_bbox_centroid_m": {
+        "n": 0
+      },
+      "INFO_vehicles_dist_to_ego_m": {
+        "n": 0
+      },
+      "walkers_to_lane_m": {
+        "n": 0
+      }
+    },
+    {
+      "tick": 20,
+      "ego_on_lane_m": 0.0,
+      "ego_bbox_centroid_m": 0.007646038972980548,
+      "ego_vs_nearest_route_pt_m": 0.0,
+      "vehicles_to_lane_m": {
+        "n": 6,
+        "median": 0.0010341962835692846,
+        "p95": 0.003712623614683972,
+        "max": 0.004455148337620766
+      },
+      "vehicles_bbox_centroid_m": {
+        "n": 6,
+        "median": 0.01838320549576432,
+        "p95": 0.030750286554631384,
+        "max": 0.030755072587198447
+      },
+      "INFO_vehicles_dist_to_ego_m": {
+        "n": 6,
+        "median": 45.81116573035329,
+        "p95": 61.79735899456071,
+        "max": 64.44022516293336
+      },
+      "walkers_to_lane_m": {
+        "n": 0
+      }
+    },
+    {
+      "tick": 100,
+      "ego_on_lane_m": 0.0,
+      "ego_bbox_centroid_m": 0.007646038972980548,
+      "ego_vs_nearest_route_pt_m": 0.0,
+      "vehicles_to_lane_m": {
+        "n": 8,
+        "median": 0.047583529292207424,
+        "p95": 0.09987549046095745,
+        "max": 0.10042225380281948
+      },
+      "vehicles_bbox_centroid_m": {
+        "n": 8,
+        "median": 0.008033090731097137,
+        "p95": 0.03179266788477993,
+        "max": 0.032135241617233995
+      },
+      "INFO_vehicles_dist_to_ego_m": {
+        "n": 8,
+        "median": 41.01514031764793,
+        "p95": 58.77492764075158,
+        "max": 61.4167099529948
+      },
+      "walkers_to_lane_m": {
+        "n": 0
+      }
+    },
+    {
+      "tick": 400,
+      "ego_on_lane_m": 0.0,
+      "ego_bbox_centroid_m": 0.007646038972980548,
+      "ego_vs_nearest_route_pt_m": 0.0,
+      "vehicles_to_lane_m": {
+        "n": 10,
+        "median": 0.09099120501324306,
+        "p95": 0.1318873268987872,
+        "max": 0.14941805167264569
+      },
+      "vehicles_bbox_centroid_m": {
+        "n": 10,
+        "median": 0.004578091466853817,
+        "p95": 0.03136866361398891,
+        "max": 0.03151808427360636
+      },
+      "INFO_vehicles_dist_to_ego_m": {
+        "n": 10,
+        "median": 27.213951280150603,
+        "p95": 50.02132267166397,
+        "max": 53.68230614057929
+      },
+      "walkers_to_lane_m": {
+        "n": 0
+      }
+    },
+    {
+      "tick": 1000,
+      "ego_on_lane_m": 0.0,
+      "ego_bbox_centroid_m": 0.007646038972980548,
+      "ego_vs_nearest_route_pt_m": 0.0,
+      "vehicles_to_lane_m": {
+        "n": 12,
+        "median": 0.09653119727348745,
+        "p95": 0.10108675433525229,
+        "max": 0.10130982880127261
+      },
+      "vehicles_bbox_centroid_m": {
+        "n": 12,
+        "median": 0.010814731232719005,
+        "p95": 0.0318824021112592,
+        "max": 0.03273351335870944
+      },
+      "INFO_vehicles_dist_to_ego_m": {
+        "n": 12,
+        "median": 35.53696250866983,
+        "p95": 53.941521015953285,
+        "max": 58.85984117755224
+      },
+      "walkers_to_lane_m": {
+        "n": 0
+      }
+    }
+  ]
+}

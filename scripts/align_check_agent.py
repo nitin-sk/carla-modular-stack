@@ -7,7 +7,7 @@ spawns the hero (D-011). This agent checks every API the BEV will use, inside th
 (a plain spawn without role_name="hero" did NOT reproduce the shift), while standing still.
 
 Run:  eval/run_b2d.sh --routes leaderboard/data/bench2drive_0.0.4_val.xml --subset 16390 \
-          --agent scripts/align_check_agent.py --config none --out results/phase1/align_town12
+          --agent scripts/align_check_agent.py --config none --out results/scratch/align_town12
 Output: <out>/align_check_<route>.json + a PASS/FAIL table in the evaluator log.
 
 Thresholds are deliberately loose (metres, not centimetres): they target frame offsets of hundreds

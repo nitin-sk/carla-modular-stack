@@ -1,0 +1,42 @@
+{
+  "_doc": "Published Bench2Drive baselines, each tagged with route file, evidence for that route file, and privileged label ('compare only like with like', D-019). Numbers copied from the linked sources; never edit a number without updating its source. Only rows whose route_file equals our evaluation file may share a table with our results.",
+  "our_route_file": "bench2drive_0.0.4_val.xml",
+  "evidence_levels": {
+    "route_ids_verified": "per-route eval JSON published; its route ids were matched against the route files and the score recomputed under the official rule",
+    "authors_statement": "the benchmark authors state the results are on this route file; no per-route evidence published",
+    "inferred_from_date": "paper says 'official 220 routes' without naming a file, and was published before bench2drive_0.0.4_val.xml was released (2026-08-11), so it can only be bench2drive220.xml"
+  },
+  "sources": {
+    "b2d_v004": "https://github.com/Thinklab-SJTU/Bench2Drive/blob/55831bf43c8097404157753afb21990a192c7a6d/docs/v004_update.md",
+    "b2d_v003_image": "https://github.com/Thinklab-SJTU/Bench2Drive/blob/55831bf43c8097404157753afb21990a192c7a6d/assets/benchmark_v3.jpg",
+    "zoo_uniad_vad": "https://github.com/Thinklab-SJTU/Bench2DriveZoo/tree/498c1f799dd90faf840dedb3f0d3234ec2e567db",
+    "lead_paper": "https://arxiv.org/abs/2512.20563v2",
+    "simlingo_paper": "https://arxiv.org/abs/2503.09594v1",
+    "drivemoe_paper": "https://arxiv.org/abs/2505.16278v2",
+    "drivetransformer_paper": "https://arxiv.org/abs/2503.07656v2"
+  },
+  "baselines": [
+    {"method": "LEAD", "ds": 95.59, "sr": 87.28, "route_file": "bench2drive_0.0.4_val.xml", "evidence": "authors_statement", "source": "b2d_v004", "privileged": "sensor-based E2E policy (per method paper)", "notes": "Ambiguous which model: LEAD paper's student TFv6 = 95.2/86.8 and its expert = 96.8/96.6 on the old file."},
+    {"method": "SimLingo", "ds": 86.55, "sr": 70.45, "route_file": "bench2drive_0.0.4_val.xml", "evidence": "authors_statement", "source": "b2d_v004", "privileged": "sensor-based E2E policy, camera only (per method paper)"},
+    {"method": "Drive-π0", "ds": 69.71, "sr": 45.91, "route_file": "bench2drive_0.0.4_val.xml", "evidence": "authors_statement", "source": "b2d_v004", "privileged": "sensor-based E2E policy (per method paper)"},
+    {"method": "DriveTransformer", "ds": 60.20, "sr": 35.91, "route_file": "bench2drive_0.0.4_val.xml", "evidence": "authors_statement", "source": "b2d_v004", "privileged": "sensor-based E2E policy (per method paper)"},
+    {"method": "DriveAdapter", "ds": 54.96, "sr": 30.45, "route_file": "bench2drive_0.0.4_val.xml", "evidence": "authors_statement", "source": "b2d_v004", "privileged": "sensor-based E2E policy, expert feature distillation in training (per method paper)"},
+    {"method": "ThinkTwice", "ds": 52.84, "sr": 27.73, "route_file": "bench2drive_0.0.4_val.xml", "evidence": "authors_statement", "source": "b2d_v004", "privileged": "sensor-based E2E policy, expert feature distillation in training (per method paper)"},
+    {"method": "TCP", "ds": 51.44, "sr": 26.36, "route_file": "bench2drive_0.0.4_val.xml", "evidence": "authors_statement", "source": "b2d_v004", "privileged": "sensor-based E2E policy (per method paper)"},
+    {"method": "UniAD", "ds": 38.69, "sr": 19.09, "route_file": "bench2drive_0.0.4_val.xml", "evidence": "authors_statement", "source": "b2d_v004", "privileged": "sensor-based E2E policy (per method paper)", "notes": "Default Bench2Drive PID controller overrides UniAD's steering in many frames (arXiv 2610.21741), inflating its score."},
+    {"method": "VAD", "ds": 38.65, "sr": 17.27, "route_file": "bench2drive_0.0.4_val.xml", "evidence": "authors_statement", "source": "b2d_v004", "privileged": "sensor-based E2E policy (per method paper)"},
+    {"method": "AD-MLP", "ds": 35.39, "sr": 0.00, "route_file": "bench2drive_0.0.4_val.xml", "evidence": "authors_statement", "source": "b2d_v004", "privileged": "ego-state only, no perception (per method paper)"},
+
+    {"method": "UniAD-Base", "ds": 45.81, "sr": 16.36, "route_file": "bench2drive220.xml", "evidence": "route_ids_verified", "source": "zoo_uniad_vad", "privileged": "sensor-based E2E policy (per method paper)", "notes": "analysis/UniAD-Base.json sha256 ab07b2b9ab3b…; 218/218 route ids in bench2drive220.xml; recomputed DS 45.81 SR 16.36 (2 routes missing, counted 0)."},
+    {"method": "UniAD-Tiny", "ds": 40.73, "sr": 13.18, "route_file": "bench2drive220.xml", "evidence": "route_ids_verified", "source": "zoo_uniad_vad", "privileged": "sensor-based E2E policy (per method paper)", "notes": "analysis/UniAD-Tiny.json sha256 b0f60431dc66…; 215/215 ids in bench2drive220.xml; recomputed exactly (5 missing)."},
+    {"method": "VAD", "ds": 42.35, "sr": 15.00, "route_file": "bench2drive220.xml", "evidence": "route_ids_verified", "source": "zoo_uniad_vad", "privileged": "sensor-based E2E policy (per method paper)", "notes": "analysis/VAD.json sha256 10609a5e1c5f…; 213/213 ids in bench2drive220.xml; recomputed exactly (7 missing)."},
+    {"method": "TCP-traj*", "ds": 59.90, "sr": 30.00, "route_file": "bench2drive220.xml", "evidence": "inferred_from_date", "source": "b2d_v003_image", "privileged": "sensor-based E2E policy (per method paper)"},
+    {"method": "ThinkTwice*", "ds": 62.44, "sr": 31.23, "route_file": "bench2drive220.xml", "evidence": "inferred_from_date", "source": "b2d_v003_image", "privileged": "sensor-based E2E policy (per method paper)"},
+    {"method": "DriveAdapter*", "ds": 64.22, "sr": 33.08, "route_file": "bench2drive220.xml", "evidence": "inferred_from_date", "source": "b2d_v003_image", "privileged": "sensor-based E2E policy (per method paper)"},
+    {"method": "AD-MLP", "ds": 18.05, "sr": 0.00, "route_file": "bench2drive220.xml", "evidence": "inferred_from_date", "source": "b2d_v003_image", "privileged": "ego-state only, no perception (per method paper)"},
+    {"method": "TFv6 (LEAD paper, best)", "ds": 95.2, "sr": 86.8, "route_file": "bench2drive220.xml", "evidence": "inferred_from_date", "source": "lead_paper", "privileged": "sensor-based E2E policy, camera+LiDAR+radar (per method paper)", "notes": "Mean of 3 training seeds (±0.3 DS, ±0.7 SR)."},
+    {"method": "SimLingo", "ds": 85.07, "sr": 67.27, "route_file": "bench2drive220.xml", "evidence": "inferred_from_date", "source": "simlingo_paper", "privileged": "sensor-based E2E policy, camera only (per method paper)", "notes": "±0.95 DS, ±2.11 SR (seed definition not stated verbatim)."},
+    {"method": "Drive-π0", "ds": 55.85, "sr": 30.00, "route_file": "bench2drive220.xml", "evidence": "inferred_from_date", "source": "drivemoe_paper", "privileged": "sensor-based E2E policy (per method paper)", "notes": "Averaged over three runs."},
+    {"method": "DriveTransformer-Large", "ds": 63.46, "sr": 35.01, "route_file": "bench2drive220.xml", "evidence": "inferred_from_date", "source": "drivetransformer_paper", "privileged": "sensor-based E2E policy (per method paper)"}
+  ]
+}

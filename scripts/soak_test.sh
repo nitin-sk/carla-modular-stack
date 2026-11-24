@@ -4,10 +4,11 @@
 # load, then loops hello_drive for SOAK_MIN minutes while sampling GPU memory and temperature.
 # Rerun after any driver update: it is the cheapest way to catch a regression.
 #
-# Usage: scripts/soak_test.sh [minutes=12] [outdir=results/phase0/soak]
+# Usage: scripts/soak_test.sh [minutes=12] [outdir=results/scratch/soak]
+# (results/phase0/ holds the cited Phase 0 measurements and is immutable, D-018.)
 set -u
 SOAK_MIN=${1:-12}
-OUT=${2:-results/phase0/soak}
+OUT=${2:-results/scratch/soak}
 CARLA_ROOT=${CARLA_ROOT:-$HOME/av/carla}
 mkdir -p "$OUT"
 cd "$(dirname "$0")/.."
@@ -48,7 +49,7 @@ while [ "$(date +%s)" -lt "$END" ]; do
     s=$(( i % 3 ))
     line=$(python scripts/hello_drive.py --town Town03 --npcs $npcs --seed $s 2>&1 | tail -1)
     echo "$(date +%T) npcs=$npcs seed=$s $line" | tee -a "$OUT/soak.log"
-    [ $i -lt 3 ] && echo "$line" > "results/phase0/hello_${npcs}npc_seed${s}.json"
+    [ $i -lt 3 ] && echo "$line" > "$OUT/hello_${npcs}npc_seed${s}.json"
     echo "$line" | grep -q '"town"' || fails=$((fails+1))
     kill -0 $SERVER_PID 2>/dev/null || { echo "SERVER DIED at $(date -Is)" | tee -a "$OUT/soak.log"; break 2; }
   done

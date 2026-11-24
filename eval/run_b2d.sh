@@ -6,13 +6,15 @@
 #     which would shadow the working py3.10 pip `carla` in our env (D-001);
 #   - we must export VK_ICD_FILENAMES so the CARLA server the evaluator spawns renders on the RTX (D-002);
 #   - we store provenance (config, git commit, versions, seed) next to every result;
+#   - output location policy (D-018): real runs only under results/b0…b5*/, everything else (diagnostics,
+#     no-config agents, EXTRA_PYTHONPATH injection) only under results/scratch/; finalized runs are refused;
 #   - the CARLA recorder is ALWAYS on: one .log per route in <out>/recorder/, replayable later with
 #     client.replay_file() (D-013). Not optional, so no evaluation run can lack it.
 # Bench2Drive files are used unmodified (their licence is CC-BY-NC-ND; see D-005).
 #
 # Usage:
 #   eval/run_b2d.sh --routes <xml> --agent <py> [--config <yaml>] [--subset "id1,id2"] \
-#                   [--out results/<name>] [--track SENSORS|MAP] [--port 30000] [--tm-port 50000] [--seed 0]
+#                   [--out results/scratch/<name> | results/b<k>_<name>/seed<s>] [--track SENSORS|MAP] [--port 30000] [--tm-port 50000] [--seed 0]
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -28,7 +30,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$ROUTES" ] && [ -n "$AGENT" ] || { echo "need --routes and --agent"; exit 2; }
-OUT=${OUT:-results/$(date +%Y%m%d_%H%M%S)}
+OUT=${OUT:-results/scratch/$(date +%Y%m%d_%H%M%S)}   # default: scratch (D-018)
 # Absolute paths: the evaluator runs from the Bench2Drive root.
 abs() { case $1 in /*) echo "$1" ;; *) echo "$REPO/$1" ;; esac; }
 [ "$CONFIG" = "none" ] && CONFIG=""   # agents that take no config (e.g. diagnostics)
@@ -36,6 +38,19 @@ OUT=$(abs "$OUT"); AGENT=$(abs "$AGENT"); [ -n "$CONFIG" ] && CONFIG=$(abs "$CON
 [ -z "$CONFIG" ] || [ -f "$CONFIG" ] || { echo "config not found: $CONFIG"; exit 2; }
 [ -f "$AGENT" ] || { echo "agent not found: $AGENT"; exit 2; }
 case $ROUTES in /*) ;; *) [ -f "$REPO/$ROUTES" ] && ROUTES="$REPO/$ROUTES" || ROUTES="$B2D_ROOT/$ROUTES" ;; esac
+# ---- output location policy + immutability (D-018)
+case "$OUT" in
+  "$REPO"/results/scratch/*) KIND=scratch ;;
+  "$REPO"/results/b[0-5]*/*|"$REPO"/results/b[0-5]*) KIND=real ;;
+  *) echo "refusing --out $OUT: use results/scratch/... (tests) or results/b<k>_.../ (real runs)"; exit 2 ;;
+esac
+if [ "$KIND" = real ]; then
+  [ -n "$CONFIG" ] || { echo "real runs need a config; diagnostics go to results/scratch/"; exit 2; }
+  [ -z "${EXTRA_PYTHONPATH:-}" ] || { echo "EXTRA_PYTHONPATH (code injection) is only allowed for results/scratch/"; exit 2; }
+fi
+for d in "$OUT" "$(dirname "$OUT")"; do
+  [ -f "$d/MANIFEST.sha256" ] && { echo "$d is a finalized, immutable run (D-018). Not writing to it."; exit 2; }
+done
 mkdir -p "$OUT" "$OUT/recorder"
 
 # Refuse to run an unpatched evaluator on py3.10 (D-006): it would crash parsing the route XML.
