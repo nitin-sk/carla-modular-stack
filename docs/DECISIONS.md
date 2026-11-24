@@ -2,7 +2,7 @@
 
 Each entry records a choice between real alternatives. Format: context, options considered, decision, why, trade-offs, how we'll know it was right, outcome.
 
-## D-001: One conda env (`av`, Python 3.10) for CARLA client + PyTorch (Phase 0) — PROVISIONAL
+## D-001: One conda env (`av`, Python 3.10) for CARLA client + PyTorch (Phase 0) — CONFIRMED in Phase 1 (with D-006 patch)
 **Context:** Bench2Drive notes say the CARLA 0.9.15 client supports only py3.7/3.8, while PyTorch with Blackwell (sm_120) support needs CUDA 12.8 wheels and py ≥ 3.9.
 **Options considered:** (a) one py3.10 env; (b) two envs (`carla` py3.8 + `ml` py3.10) with the learned BEV running as a separate inference server over ZeroMQ.
 **Decision:** (a), provisionally.
@@ -37,4 +37,22 @@ Each entry records a choice between real alternatives. Format: context, options 
 **Trade-offs / risks:** this is only for Phase 0 smoke testing; Bench2Drive's own infraction counting will replace it from Phase 1.
 **How we'll know it was right:** tests in `tests/test_hello_drive.py`; counts look plausible against contact durations.
 **Interview soundbite:** "My first metric was off by 20x because the sensor reports per frame, not per event. A unit test for 'one continuous push equals one collision' catches that class of bug."
+
+## D-005: Use Bench2Drive unmodified, as an external tool; our agent lives in our repo (Phase 1)
+**Context:** Bench2Drive's README says its assets and code are CC-BY-NC-ND "unless specified otherwise" (individual leaderboard files carry MIT headers from the original CARLA leaderboard). ND = no distributing modified versions. Their README suggests putting agents inside `leaderboard/team_code/`.
+**Options considered:** (a) fork Bench2Drive and add our agent/fixes inside it; (b) vendor a copy into our repo; (c) clone it untouched at `~/av/Bench2Drive`, pin the commit, and point the evaluator at our agent file by absolute path.
+**Decision:** (c). `eval/run_b2d.sh` sets `PYTHONPATH` and passes `--agent <our file>`; every result records the Bench2Drive commit.
+**Why:** keeps our repo cleanly ours (publishable on GitHub) and avoids redistributing modified CC-BY-NC-ND code. It's also better science: the evaluator is provably the official one.
+**Trade-offs / risks:** if we ever need an evaluator change (e.g. longer `sleep` on crash-prone runs, as their README suggests), it must stay a local, unpublished patch, documented here. Not legal advice; non-commercial portfolio use fits the NC term.
+**How we'll know it was right:** no Bench2Drive files in our git history; results are reproducible from `provenance.txt`.
+**Interview soundbite:** "I treated the benchmark as a read-only dependency pinned by commit, so nobody can ask whether I tweaked the scorer."
+
+## D-006: 3-line local patch so the Bench2Drive evaluator runs on Python 3.10 (Phase 1) (amends D-001, D-005)
+**Context:** first evaluator smoke test crashed in `route_parser.py:132` with `AttributeError: 'Element' object has no attribute 'getchildren'`. `Element.getchildren()` was removed in Python 3.9, which is the concrete reason behind Bench2Drive's "py3.7/3.8 only" advice. A scan for other 3.9+/numpy-1.24 breakages (`getiterator`, `collections.Mapping`, `time.clock`, `np.float`, `imp`, …) found only 3 `getchildren()` calls on the evaluation path (+1 `np.bool` in the unused `manual_control.py`).
+**Options considered:** (a) idempotent local patch `x.getchildren()` → `list(x)`; (b) runtime shim forcing pure-Python ElementTree and re-adding the method; (c) two envs (py3.8 evaluator + py3.10 ML server over ZeroMQ).
+**Decision:** (a), chosen by Nitin. `eval/patch_b2d.sh` applies it (only for the audited commit 55831bf); `eval/run_b2d.sh` refuses to run unpatched and logs the local diff in `provenance.txt`.
+**Why:** `list(elem)` returns exactly the children `getchildren()` returned, so behaviour is identical and scoring code is untouched. Smallest, most transparent change; keeps one env and in-process inference (D-001).
+**Trade-offs / risks:** other 3.10 incompatibilities may hide in code paths only specific scenarios hit (dynamic imports, rare branches). Mitigation: a full pass over the Dev10/dev-subset scenarios before trusting results; any new patch is added to the script and logged here.
+**How we'll know it was right:** DummyAgent smoke route runs to a scored result; all dev-subset scenario types load without Python errors.
+**Interview soundbite:** "The benchmark said Python 3.7 only. I found the actual cause, a removed XML API in three lines, patched it reproducibly, and logged the diff with every result so the scoring is provably unchanged."
 

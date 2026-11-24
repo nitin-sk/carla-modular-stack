@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# run_b2d.sh: run the Bench2Drive leaderboard evaluator on a route file with one of our agents.
+#
+# Why our own launcher instead of Bench2Drive's run_evaluation.sh:
+#   - theirs hard-codes CARLA_ROOT=YOUR_CARLA_PATH and puts the py3.7 CARLA egg on PYTHONPATH,
+#     which would shadow the working py3.10 pip `carla` in our env (D-001);
+#   - we must export VK_ICD_FILENAMES so the CARLA server the evaluator spawns renders on the RTX (D-002);
+#   - we store provenance (config, git commit, versions, seed) next to every result.
+# Bench2Drive files are used unmodified (their licence is CC-BY-NC-ND; see D-005).
+#
+# Usage:
+#   eval/run_b2d.sh --routes <xml> --agent <py> [--config <yaml>] [--subset "id1,id2"] \
+#                   [--out results/<name>] [--track SENSORS|MAP] [--port 30000] [--tm-port 50000] [--seed 0]
+set -euo pipefail
+
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+B2D_ROOT=${B2D_ROOT:-$HOME/av/Bench2Drive}
+CARLA_ROOT=${CARLA_ROOT:-$HOME/av/carla}
+ROUTES="" AGENT="" CONFIG="" SUBSET="" OUT="" TRACK=SENSORS PORT=30000 TM_PORT=50000 SEED=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --routes) ROUTES=$2; shift 2 ;;  --agent) AGENT=$2; shift 2 ;;   --config) CONFIG=$2; shift 2 ;;
+    --subset) SUBSET=$2; shift 2 ;;  --out) OUT=$2; shift 2 ;;       --track) TRACK=$2; shift 2 ;;
+    --port) PORT=$2; shift 2 ;;      --tm-port) TM_PORT=$2; shift 2 ;; --seed) SEED=$2; shift 2 ;;
+    *) echo "unknown arg $1"; exit 2 ;;
+  esac
+done
+[ -n "$ROUTES" ] && [ -n "$AGENT" ] || { echo "need --routes and --agent"; exit 2; }
+OUT=${OUT:-results/$(date +%Y%m%d_%H%M%S)}
+# Absolute paths: the evaluator runs from the Bench2Drive root.
+abs() { case $1 in /*) echo "$1" ;; *) echo "$REPO/$1" ;; esac; }
+OUT=$(abs "$OUT"); AGENT=$(abs "$AGENT"); [ -n "$CONFIG" ] && CONFIG=$(abs "$CONFIG")
+case $ROUTES in /*) ;; *) [ -f "$REPO/$ROUTES" ] && ROUTES="$REPO/$ROUTES" || ROUTES="$B2D_ROOT/$ROUTES" ;; esac
+mkdir -p "$OUT"
+
+# Refuse to run an unpatched evaluator on py3.10 (D-006): it would crash parsing the route XML.
+if grep -q "getchildren()" "$B2D_ROOT/leaderboard/leaderboard/utils/route_parser.py"; then
+  echo "Bench2Drive not patched for py3.10. Run eval/patch_b2d.sh first."; exit 1
+fi
+
+# ---- provenance
+{
+  echo "date: $(date -Is)"
+  echo "git_commit: $(git -C "$REPO" rev-parse HEAD 2>/dev/null)$(git -C "$REPO" diff --quiet 2>/dev/null || echo ' (dirty)')"
+  echo "bench2drive_commit: $(git -C "$B2D_ROOT" rev-parse HEAD)"
+  echo "bench2drive_local_diff: $(git -C "$B2D_ROOT" diff --shortstat) (expected: py3.10 getchildren patch only, D-006)"
+  echo "routes: $ROUTES"; echo "subset: ${SUBSET:-all}"; echo "agent: $AGENT"; echo "config: ${CONFIG:-none}"
+  echo "track: $TRACK"; echo "tm_seed: $SEED"
+  echo "carla: $(cat "$CARLA_ROOT/VERSION" 2>/dev/null | head -1)"
+  echo "driver: $(nvidia-smi --query-gpu=driver_version --format=csv,noheader)"
+  echo "python: $(python --version 2>&1)"
+} > "$OUT/provenance.txt"
+[ -n "$CONFIG" ] && cp "$CONFIG" "$OUT/"
+
+# ---- clean up stale servers on OUR port only (Bench2Drive's clean_carla.sh kills every CARLA)
+pkill -f "carla-rpc-port=${PORT}( |$)" 2>/dev/null || true
+sleep 2
+
+export CARLA_ROOT
+export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json
+export PYTHONPATH="$CARLA_ROOT/PythonAPI/carla:$B2D_ROOT/leaderboard:$B2D_ROOT/scenario_runner:$REPO"
+export SCENARIO_RUNNER_ROOT="$B2D_ROOT/scenario_runner" LEADERBOARD_ROOT="$B2D_ROOT/leaderboard"
+export IS_BENCH2DRIVE=True SAVE_PATH="$OUT/agent_out"
+export B2D_RESULTS_DIR="$OUT"
+
+cd "$B2D_ROOT"
+set +e
+python leaderboard/leaderboard/leaderboard_evaluator.py \
+  --routes="$ROUTES" ${SUBSET:+--routes-subset="$SUBSET"} --repetitions=1 \
+  --track="$TRACK" --checkpoint="$OUT/results.json" --debug-checkpoint="$OUT/live_results.txt" \
+  --agent="$AGENT" --agent-config="${CONFIG:-none}" --debug=0 --resume=True \
+  --port="$PORT" --traffic-manager-port="$TM_PORT" --traffic-manager-seed="$SEED" --gpu-rank=0 \
+  2>&1 | tee "$OUT/evaluator.log"
+rc=${PIPESTATUS[0]}
+set -e
+
+# The evaluator only kills CARLA on crash; always clean up our server.
+pkill -f "carla-rpc-port=${PORT}( |$)" 2>/dev/null || true
+echo "evaluator exit code: $rc" | tee -a "$OUT/provenance.txt"
+exit $rc
