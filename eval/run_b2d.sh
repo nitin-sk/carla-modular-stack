@@ -5,7 +5,9 @@
 #   - theirs hard-codes CARLA_ROOT=YOUR_CARLA_PATH and puts the py3.7 CARLA egg on PYTHONPATH,
 #     which would shadow the working py3.10 pip `carla` in our env (D-001);
 #   - we must export VK_ICD_FILENAMES so the CARLA server the evaluator spawns renders on the RTX (D-002);
-#   - we store provenance (config, git commit, versions, seed) next to every result.
+#   - we store provenance (config, git commit, versions, seed) next to every result;
+#   - the CARLA recorder is ALWAYS on: one .log per route in <out>/recorder/, replayable later with
+#     client.replay_file() (D-013). Not optional, so no evaluation run can lack it.
 # Bench2Drive files are used unmodified (their licence is CC-BY-NC-ND; see D-005).
 #
 # Usage:
@@ -29,9 +31,12 @@ done
 OUT=${OUT:-results/$(date +%Y%m%d_%H%M%S)}
 # Absolute paths: the evaluator runs from the Bench2Drive root.
 abs() { case $1 in /*) echo "$1" ;; *) echo "$REPO/$1" ;; esac; }
+[ "$CONFIG" = "none" ] && CONFIG=""   # agents that take no config (e.g. diagnostics)
 OUT=$(abs "$OUT"); AGENT=$(abs "$AGENT"); [ -n "$CONFIG" ] && CONFIG=$(abs "$CONFIG")
+[ -z "$CONFIG" ] || [ -f "$CONFIG" ] || { echo "config not found: $CONFIG"; exit 2; }
+[ -f "$AGENT" ] || { echo "agent not found: $AGENT"; exit 2; }
 case $ROUTES in /*) ;; *) [ -f "$REPO/$ROUTES" ] && ROUTES="$REPO/$ROUTES" || ROUTES="$B2D_ROOT/$ROUTES" ;; esac
-mkdir -p "$OUT"
+mkdir -p "$OUT" "$OUT/recorder"
 
 # Refuse to run an unpatched evaluator on py3.10 (D-006): it would crash parsing the route XML.
 if grep -q "getchildren()" "$B2D_ROOT/leaderboard/leaderboard/utils/route_parser.py"; then
@@ -62,7 +67,7 @@ export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json
 export PYTHONPATH="${EXTRA_PYTHONPATH:+$EXTRA_PYTHONPATH:}$CARLA_ROOT/PythonAPI/carla:$B2D_ROOT/leaderboard:$B2D_ROOT/scenario_runner:$REPO"
 export SCENARIO_RUNNER_ROOT="$B2D_ROOT/scenario_runner" LEADERBOARD_ROOT="$B2D_ROOT/leaderboard"
 export IS_BENCH2DRIVE=True SAVE_PATH="$OUT/agent_out"
-export B2D_RESULTS_DIR="$OUT"
+export B2D_RESULTS_DIR="$OUT" B2D_ROUTES_FILE="$ROUTES"
 
 cd "$B2D_ROOT"
 set +e
@@ -71,6 +76,7 @@ python leaderboard/leaderboard/leaderboard_evaluator.py \
   --track="$TRACK" --checkpoint="$OUT/results.json" --debug-checkpoint="$OUT/live_results.txt" \
   --agent="$AGENT" --agent-config="${CONFIG:-none}" --debug=0 --resume=True \
   --port="$PORT" --traffic-manager-port="$TM_PORT" --traffic-manager-seed="$SEED" --gpu-rank=0 \
+  --record="$OUT/recorder" \
   2>&1 | tee "$OUT/evaluator.log"
 rc=${PIPESTATUS[0]}
 set -e
@@ -78,4 +84,11 @@ set -e
 # The evaluator only kills CARLA on crash; always clean up our server.
 pkill -f "carla-rpc-port=${PORT}( |$)" 2>/dev/null || true
 echo "evaluator exit code: $rc" | tee -a "$OUT/provenance.txt"
+n_rec=$(find "$OUT/recorder" -name '*.log' | wc -l)
+raw=$(du -sb "$OUT/recorder" | cut -f1)
+# Compress recorder logs (D-013): measured 16.1 MB -> 0.91 MB (17.6x) per route at zstd -3, lossless.
+# To replay: zstd -d <file>.log.zst, then client.replay_file(<absolute path>, 0, 0, 0).
+find "$OUT/recorder" -name '*.log' -exec zstd -q -3 -T0 --rm {} \;
+echo "recorder logs: $n_rec files, raw $((raw / 1048576)) MB -> zstd $(du -sh "$OUT/recorder" | cut -f1)" \
+  | tee -a "$OUT/provenance.txt"
 exit $rc

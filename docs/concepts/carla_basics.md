@@ -104,8 +104,11 @@ which is why only the *ego's* blindness produced collisions in hello_drive.
 - ✱ **`BasicAgent` isn't "route following only".** By default it brakes for lead vehicles
   and red lights. With those disabled (`--blind`) it hit 9 cars over 2.9 km.
 - ✱ **Large maps (Town12/13) rebase the physics frame.** With a `hero` actor, `get_physics_control()` wheel
-  positions came back shifted by exactly (3000, 1000) m from `get_transform()`. Use only differences
-  between wheel positions (D-011). Diagnostics must spawn with `role_name="hero"` to reproduce it.
+  positions came back shifted by a location-dependent round offset, e.g. (−3000, −1000) m and (−3000, −5000) m,
+  from `get_transform()`. Use only differences between wheel positions (D-011). Every other API the BEV
+  needs was verified aligned (D-014).
+- ✱ **Keep z in map queries on Town12/13.** Roads sit at z ≈ 340 m; `map.get_waypoint(Location(x, y))` with
+  z = 0 snapped 1.56 m off in our checker (D-014). Diagnostics must spawn with `role_name="hero"` to reproduce it.
 - **Spawned actors appear only after a tick** in sync mode (`apply_batch_sync(..., True)`).
 - **Server left in sync mode** → frozen server. Restore settings in `finally`.
 - **Left-handed frame** → sign errors in steering and lateral offsets.

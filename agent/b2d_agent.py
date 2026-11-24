@@ -55,7 +55,7 @@ def vehicle_geometry(actor: carla.Vehicle) -> tuple[VehicleGeometry | None, dict
 
     Pitfall we hit: on **large maps** (Town12/13…), when the leaderboard spawns the hero, the engine's
     world origin gets rebased, and physics-control wheel positions come back in that SHIFTED frame
-    (observed: exactly (3000, 1000) m off from `get_transform()` on Town12). So we use only
+    (observed: wheel = world + (−3000, −1000) m on Town12 route 2091, location-dependent, D-014). So we use only
     shift-invariant quantities, i.e. differences between wheels:
       - wheelbase  = |front-axle midpoint − rear-axle midpoint|
       - rear_offset = −wheelbase / 2 (actor origin assumed at the axle midpoint; measured on Town03,
