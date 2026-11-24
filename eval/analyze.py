@@ -76,6 +76,30 @@ def load_cte(dirs: list[str | Path]) -> dict[str, float]:
 
 # ---- official success / ability logic ---------------------------------------------------------
 
+CRASH_MARKERS = ("Simulation crashed", "Agent crashed", "Agent couldn't be set up", "sensors were invalid")
+
+
+def is_crash(rec: dict) -> bool:
+    """Route ended by a simulator/agent crash (the evaluator still writes a record, usually scoring 0)."""
+    return any(m in rec["status"] for m in CRASH_MARKERS)
+
+
+def load_route_set(dirs: list[str | Path]) -> set[str] | None:
+    """Route ids the run INTENDED to evaluate (route_set.json written by run_matrix.sh before running).
+
+    Needed to tell 'missing after retries' (intended, no record → counts 0, official rule) from
+    'not run' (never part of this run's route set). None if no folder has a route_set.json.
+    """
+    ids: set[str] = set()
+    found = False
+    for d in dirs:
+        p = Path(d) / "route_set.json"
+        if p.exists():
+            found = True
+            ids |= set(json.loads(p.read_text())["ids"])
+    return ids if found else None
+
+
 def is_success(rec: dict) -> bool:
     if rec["status"] not in ("Completed", "Perfect"):
         return False
@@ -174,8 +198,21 @@ def ability_scores(rids: list[str], records: dict[str, dict], scenario_of: dict[
 
 # ---- aggregation -----------------------------------------------------------------------------
 
+def subset_status(rids: list[str], records: dict, intended: set[str] | None) -> str:
+    """'complete' | 'attempted, N missing' | 'not run' | 'partial route set' | 'unknown route set'."""
+    missing = [r for r in rids if r not in records]
+    if intended is None:
+        return "complete" if not missing else "unknown route set"
+    want = set(rids) & intended
+    if not want:
+        return "not run"
+    if want != set(rids):
+        return "partial route set"
+    return "complete" if not missing else f"attempted, {len(missing)} missing"
+
+
 def summarize(rids: list[str], records: dict, scenario_of: dict, thresholds: JunctionThresholds,
-              cte: dict[str, float]) -> dict:
+              cte: dict[str, float], intended: set[str] | None = None) -> dict:
     n = len(rids)
     ev = [records[r] for r in rids if r in records]
     km = sum(r["meta"]["route_length"] * r["scores"]["score_route"] / 100.0 for r in ev) / 1000.0
@@ -186,9 +223,11 @@ def summarize(rids: list[str], records: dict, scenario_of: dict, thresholds: Jun
                 inf[k] += len(v)
     ctes = [cte[r] for r in rids if r in cte]
     return {
+        "status": subset_status(rids, records, intended),
         "n_routes": n,
         "n_evaluated": len(ev),
         "missing": sorted((r for r in rids if r not in records), key=int),
+        "crashed": sorted((r for r in rids if r in records and is_crash(records[r])), key=int),
         "driving_score": sum(r["scores"]["score_composed"] for r in ev) / n if n else None,
         "success_rate": sum(is_success(r) for r in ev) / n if n else None,
         "mean_route_completion": float(np.mean([r["scores"]["score_route"] for r in ev])) if ev else None,
@@ -230,6 +269,7 @@ def analyze(dirs: list[str | Path], routes_xml: Path = EVAL_ROUTES, dev_file: Pa
     extra = sorted(set(records) - set(all_ids))
     th = JunctionThresholds(routes_xml)
     cte = load_cte(dirs)
+    intended = load_route_set(dirs)
     subsets = {
         "all": all_ids,
         "heldout": [r for r in all_ids if r not in dev],
@@ -239,13 +279,23 @@ def analyze(dirs: list[str | Path], routes_xml: Path = EVAL_ROUTES, dev_file: Pa
     return {"run": run_name, "privileged": priv, "privileged_label": privileged_label(priv),
             "routes_xml": str(routes_xml), "result_dirs": [str(d) for d in dirs],
             "ignored_extra_routes": extra,
-            "subsets": {name: summarize(ids, records, scenario_of, th, cte) for name, ids in subsets.items()}}
+            "route_set_known": intended is not None,
+            "subsets": {name: summarize(ids, records, scenario_of, th, cte, intended) for name, ids in subsets.items()}}
 
 
 def _fmt(v, pct=False, nd=2):
     if v is None:
         return "TBD"
     return f"{100 * v:.{nd}f}" if pct else f"{v:.{nd}f}"
+
+
+REPORTABLE = ("complete", "unknown route set")  # + any "attempted, N missing"
+
+
+def reportable(status: str) -> bool:
+    """Numbers are shown for attempted subsets (missing routes count 0, official rule), never for
+    subsets this run didn't (fully) include."""
+    return status in REPORTABLE or status.startswith("attempted")
 
 
 def to_markdown(res: dict) -> str:
@@ -255,10 +305,12 @@ def to_markdown(res: dict) -> str:
     head = "| Metric | " + " | ".join(f'{t} ({s[k]["n_routes"]})' for k, t in cols) + " |"
     lines = [title, "", head, "|---|" + "---:|" * len(cols)]
 
-    def row(name, f):
-        lines.append(f"| {name} | " + " | ".join(f(s[k]) for k, _ in cols) + " |")
+    def row(name, f, always=False):
+        cells = [f(s[k]) if (always or reportable(s[k]["status"])) else "—" for k, _ in cols]
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
 
-    row("Evaluated routes", lambda x: f'{x["n_evaluated"]}/{x["n_routes"]}')
+    row("Status", lambda x: x["status"], always=True)
+    row("Evaluated routes", lambda x: f'{x["n_evaluated"]}/{x["n_routes"]}', always=True)
     row("**Driving Score**", lambda x: _fmt(x["driving_score"]))
     row("**Success Rate (%)**", lambda x: _fmt(x["success_rate"], pct=True))
     row("Mean route completion (%)", lambda x: _fmt(x["mean_route_completion"]))
@@ -270,10 +322,20 @@ def to_markdown(res: dict) -> str:
     kinds = sorted({k for v in s.values() for k in v["infractions"]})
     for k in kinds:
         row(f"  {k} / km", lambda x, k=k: _fmt(x["infractions_per_km"].get(k, 0.0) if x["km_driven"] > 0 else None, nd=3))
+
     note = []
-    if s["all"]["missing"]:
-        note.append(f'> **{len(s["all"]["missing"])} of 220 routes missing**: they count as 0 in DS/SR '
-                    f'(official rule) and are skipped for abilities.')
+    for k, t in cols:
+        x = s[k]
+        if not reportable(x["status"]):
+            continue
+        if x["missing"]:
+            note.append(f'> **{t}: {len(x["missing"])} route(s) missing after retries** (count as 0 in DS/SR, '
+                        f'official rule; skipped for abilities): {", ".join(x["missing"])}')
+        if x["crashed"]:
+            note.append(f'> {t}: {len(x["crashed"])} route(s) ended in a simulator/agent crash (scored as recorded): '
+                        f'{", ".join(x["crashed"])}')
+    if not res.get("route_set_known", False):
+        note.append("> Route set unknown (no route_set.json): cannot tell 'missing' from 'not run'.")
     if res["ignored_extra_routes"]:
         note.append(f'> Ignored {len(res["ignored_extra_routes"])} records not in the route file.')
     return "\n".join(lines + ([""] + note if note else []))

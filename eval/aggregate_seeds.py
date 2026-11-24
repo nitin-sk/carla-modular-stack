@@ -29,6 +29,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.config import privileged_label
+from eval.analyze import reportable
 
 SUBSETS = ("all", "heldout", "dev")
 METRICS = [  # (key path, label, scale, decimals)
@@ -90,19 +91,27 @@ def aggregate(run_dir: Path) -> dict:
                  "seeds": list(analyses), "seed_semantics": {k: read_seed_semantics(run_dir / k) for k in analyses},
                  "subsets": {}}
     for sub in SUBSETS:
-        per = [a["subsets"][sub] for a in analyses.values()]
-        complete = [x["n_evaluated"] == x["n_routes"] for x in per]
-        entry: dict = {"n_routes": per[0]["n_routes"], "seeds_complete": int(sum(complete)), "n_seeds": len(per)}
-        if any(x["n_evaluated"] for x in per) is False:
+        per = {k: a["subsets"][sub] for k, a in analyses.items()}
+        statuses = {k: x.get("status", "unknown route set" if x["n_evaluated"] < x["n_routes"] else "complete")
+                    for k, x in per.items()}
+        entry: dict = {"n_routes": next(iter(per.values()))["n_routes"], "n_seeds": len(per),
+                       "seed_status": statuses,
+                       "seeds_complete": sum(st == "complete" for st in statuses.values())}
+        if all(st == "not run" for st in statuses.values()):
             entry["status"] = "not run"
-        elif not all(complete):
-            entry["status"] = "incomplete"
-            entry["missing_per_seed"] = {s: a["subsets"][sub]["missing"] for s, a in analyses.items()}
+        elif all(st == "partial route set" for st in statuses.values()):
+            entry["status"] = "not run in full"  # e.g. the all-220 column of a dev-only run
+        elif not all(reportable(st) for st in statuses.values()):
+            # Some seed didn't (fully) include this subset in its route set, or the route set is unknown.
+            entry["status"] = "not comparable"
         else:
-            entry["status"] = "ok"
+            # Every seed ATTEMPTED the whole subset. Missing routes count 0 (official rule) and are listed.
+            entry["status"] = "ok" if all(st == "complete" for st in statuses.values()) else "ok, routes missing"
+            entry["missing_per_seed"] = {k: x["missing"] for k, x in per.items() if x["missing"]}
+            entry["crashed_per_seed"] = {k: x.get("crashed", []) for k, x in per.items() if x.get("crashed")}
             entry["metrics"] = {}
             for path, _, _, _ in METRICS:
-                vals = [_get(x, path) for x in per]
+                vals = [_get(x, path) for x in per.values()]
                 if all(v is not None for v in vals):
                     entry["metrics"][".".join(path)] = stats(vals)
         out["subsets"][sub] = entry
@@ -119,13 +128,11 @@ def to_markdown(agg: dict) -> str:
               "|---|" + "---:|" * len(SUBSETS)]
 
     def status_text(e: dict) -> str:
-        if e["status"] == "incomplete":
-            return f'incomplete ({e["seeds_complete"]}/{e["n_seeds"]} seeds complete)'
-        return "not run"
+        return e["status"]  # "not run" | "not run in full" | "not comparable" (see seed_status in summary.json)
 
     def seed0_cell(sub: str, path: tuple[str, ...], scale: float, nd: int) -> str:
         e = subs[sub]
-        if e["status"] != "ok":
+        if "metrics" not in e:
             return status_text(e)
         m = e["metrics"].get(".".join(path))
         if m is None:
@@ -134,7 +141,7 @@ def to_markdown(agg: dict) -> str:
 
     def spread_cell(sub: str, path: tuple[str, ...], scale: float, nd: int) -> str:
         e = subs[sub]
-        if e["status"] != "ok":
+        if "metrics" not in e:
             return status_text(e)
         m = e["metrics"].get(".".join(path))
         if m is None:
@@ -147,7 +154,17 @@ def to_markdown(agg: dict) -> str:
         lines += [f"| {lab} | " + " | ".join(seed0_cell(s, p, sc, nd) for s in SUBSETS) + " |" for p, lab, sc, nd in METRICS]
     lines += ["", f'### Robustness over {len(agg["seeds"])} seeds: mean ± std [min–max]', "", *header]
     lines += [f"| {lab} | " + " | ".join(spread_cell(s, p, sc, nd) for s in SUBSETS) + " |" for p, lab, sc, nd in METRICS]
-    return "\n".join(lines)
+    notes = []
+    for sub in SUBSETS:
+        e = subs[sub]
+        for seed, ids in e.get("missing_per_seed", {}).items():
+            notes.append(f"> **{sub} / {seed}: {len(ids)} route(s) missing after retries**, counted as 0 in DS/SR "
+                         f"(official rule), skipped for abilities: {', '.join(ids)}")
+        for seed, ids in e.get("crashed_per_seed", {}).items():
+            notes.append(f"> {sub} / {seed}: {len(ids)} route(s) ended in a simulator/agent crash: {', '.join(ids)}")
+        if e["status"] == "not comparable":
+            notes.append(f"> {sub}: not aggregated: per-seed status {e['seed_status']}")
+    return "\n".join(lines + ([""] + notes if notes else []))
 
 
 def main() -> int:

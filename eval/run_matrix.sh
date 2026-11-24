@@ -78,6 +78,10 @@ df -h "$REPO" | tail -1 | awk '{print "disk free before run: " $4}'
 mkdir -p "$RUN_DIR"
 for s in $SEEDS; do
   OUT="$RUN_DIR/seed$s"
+  mkdir -p "$OUT"
+  # Record the INTENDED route set before running, so analysis can tell "missing after retries"
+  # (counts 0, official rule) from "not run" (never part of this run). Must not change on resume.
+  python eval/write_route_set.py "$OUT/route_set.json" "$SET" "$SUBSET"
   stalls=0; attempt=0
   while :; do
     read -r done_before total < <(progress "$OUT")
