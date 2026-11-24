@@ -1,0 +1,54 @@
+# B2: B1 with the controller swapped (pure pursuit + PID → linearised kinematic-bicycle MPC). Question: value of MPC.
+# Everything else is identical to configs/b1.yaml. Every value here is a starting point; changes go in docs/DECISIONS.md.
+name: b2
+seed: 0
+
+# Simulator-truth inputs (D-008/D-015/D-024): B1 also uses the oracle BEV (grid + object list with velocities).
+privileged: [gt_ego_pose, dense_route, speed_limit, oracle_bev]
+
+bev:
+  type: oracle
+  params:
+    video: false
+
+planner:
+  type: lattice
+  params:
+    # speed reference = B0's speed profile (same values as configs/b0.yaml route_follow)
+    v_max: 8.33
+    v_hard_max: 20.0
+    use_speed_limit: true
+    a_lat_max: 2.0
+    a_dec: 2.5
+    # cost weights v0 (planning/costs.py); tuned on dev only, every change logged in DECISIONS.md
+    weights: {lat_jerk: 0.05, lon_jerk: 0.02, offset: 2.0, speed: 1.0, proximity: 5.0, consistency: 0.5, lane_change: 5.0}
+
+safety:
+  type: none
+
+controller:
+  type: mpc
+  params:
+    horizon: 20          # steps of dt → 2 s
+    dt: 0.1              # [s]
+    q_y: 1.0
+    q_psi: 2.0
+    q_v: 0.5
+    r_delta: 0.1
+    r_a: 0.05
+    r_ddelta: 20.0       # steering-rate cost (comfort)
+    r_da: 2.0            # acceleration-rate (jerk) cost
+    steer_rate_max: 0.6  # [rad/s]
+    a_min: -6.0
+    a_max: 3.0
+    speed_preview: 3     # PID target = MPC speed 0.3 s ahead
+    # low-level speed PID: identical to B1's
+    pid: {kp: 0.25, ki: 0.05, kd: 0.02, i_limit: 0.3}
+    throttle_max: 0.75
+
+vehicle_fallback:
+  wheelbase: 2.9
+  rear_offset: -1.4
+  max_steer_deg: 70.0
+
+log_every_tick: true

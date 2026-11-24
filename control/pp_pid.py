@@ -43,13 +43,35 @@ class PPPIDConfig:
             self.pid = PIDConfig(**self.pid)
 
 
+class LongitudinalPID:
+    """Speed PID → throttle/brake (deadband, hold brake at standstill). Shared by pure pursuit (B0/B1) and the MPC
+    (B2), which feeds it the speed its own plan reaches shortly ahead, so B1 → B2 changes nothing here."""
+
+    def __init__(self, cfg: PPPIDConfig):
+        self.cfg = cfg
+        self.pid = PID(cfg.pid)
+
+    def __call__(self, v_target: float, speed: float) -> tuple[float, float]:
+        c = self.cfg
+        if v_target < 0.05 and abs(speed) < c.stop_speed:
+            self.pid.reset()  # standing still on purpose: don't let the integrator wind up
+            return 0.0, c.hold_brake
+        u = self.pid.step(v_target, speed, c.dt)
+        if u >= 0.0:
+            return min(u, c.throttle_max), 0.0
+        if u > -c.brake_deadband:
+            return 0.0, 0.0
+        return 0.0, float(min(c.brake_gain * -u, 1.0))
+
+
 class PurePursuitPID:
     """Implements the Controller protocol."""
 
     def __init__(self, cfg: PPPIDConfig, geom: VehicleGeometry):
         self.cfg = cfg
         self.geom = geom
-        self.pid = PID(cfg.pid)
+        self._lon = LongitudinalPID(cfg)
+        self.pid = self._lon.pid  # kept for tests/inspection
         self.debug: dict[str, float] = {}
 
     def step(self, traj: Trajectory, ego: EgoState) -> Control:
@@ -71,13 +93,4 @@ class PurePursuitPID:
         return Control(steer=steer, throttle=throttle, brake=brake)
 
     def _longitudinal(self, v_target: float, speed: float) -> tuple[float, float]:
-        c = self.cfg
-        if v_target < 0.05 and abs(speed) < c.stop_speed:
-            self.pid.reset()  # standing still on purpose: don't let the integrator wind up
-            return 0.0, c.hold_brake
-        u = self.pid.step(v_target, speed, c.dt)
-        if u >= 0.0:
-            return min(u, c.throttle_max), 0.0
-        if u > -c.brake_deadband:
-            return 0.0, 0.0
-        return 0.0, float(min(c.brake_gain * -u, 1.0))
+        return self._lon(v_target, speed)

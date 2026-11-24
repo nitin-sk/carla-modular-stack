@@ -29,6 +29,7 @@ from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 from bev.oracle import OracleBEV, OracleBEVConfig
 from bev.viz import VideoWriter
 from bev.viz import render as render_bev
+from control.mpc import MPCConfig, MPCController
 from control.pp_pid import PPPIDConfig, PurePursuitPID, VehicleGeometry
 from core.config import AgentConfig, build_params, load_config, parse_agent_config_arg
 from core.logging import TickLogger, write_summary
@@ -42,7 +43,7 @@ DT = 0.05  # the leaderboard runs at 20 Hz
 BEV_PROVIDERS = {"oracle": (OracleBEV, OracleBEVConfig)}
 PLANNERS = {"route_follow": (RouteFollower, RouteFollowConfig), "lattice": (LatticePlanner, LatticeConfig)}
 TERMS = ("lat_jerk", "lon_jerk", "offset", "speed", "proximity", "consistency", "lane_change")
-CONTROLLERS = {"pp_pid": (PurePursuitPID, PPPIDConfig)}
+CONTROLLERS = {"pp_pid": (PurePursuitPID, PPPIDConfig), "mpc": (MPCController, MPCConfig)}
 
 
 def get_entry_point() -> str:
