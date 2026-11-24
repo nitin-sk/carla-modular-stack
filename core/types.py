@@ -78,6 +78,9 @@ class BEV:
     grid: np.ndarray  # (C, H, W) float32 in [0, 1]
     resolution: float  # [m / cell]
     channels: tuple[str, ...]
+    # Other actors with velocity, for constant-velocity prediction (D-024): simulator truth for the oracle (B1–B3),
+    # tracker output from the grid for the learned BEV (B4/B5, Phase 3). World frame.
+    objects: list[Track] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -91,7 +94,8 @@ class Track:
     vy: float
     length: float
     width: float
-    kind: str  # "vehicle" | "pedestrian" | "cyclist"
+    kind: str  # "vehicle" | "pedestrian" | "cyclist" | "static"
+    yaw: float = 0.0  # [rad] heading (CARLA frame), for oriented-box prediction (D-024)
 
 
 # ---- The four fixed interfaces (structural typing: any class with this method fits) ----

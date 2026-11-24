@@ -1,0 +1,117 @@
+"""Lattice planner behaviour on hand-built BEVs (planning/lattice.py). Straight road along +x; CARLA frame (+y right).
+
+Lanes: ego lane centred on y = 0 (the route), a second lane on the LEFT centred on y = −3.5 when `two_lanes`.
+"""
+
+import math
+
+import numpy as np
+import pytest
+
+from bev.channels import CHANNELS
+from bev.rasterize import GridSpec, box_corners, fill_convex, world_to_grid
+from core.types import BEV, EgoState, Track
+from planning.lattice import LatticeConfig, LatticePlanner
+from planning.route import build_route
+
+SPEC = GridSpec()
+ROUTE = build_route(np.array([[0.0, 0.0], [400.0, 0.0]]), step=1.0)
+
+
+def make_bev(ego: EgoState, two_lanes=True, tl_line_x=None, stop_sign_x=None, objects=()):
+    grid = np.zeros((len(CHANNELS), SPEC.height, SPEC.width), np.float32)
+
+    def rect(ch, x0, x1, y0, y1):
+        poly = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+        fill_convex(grid[CHANNELS.index(ch)], [world_to_grid(poly, ego.x, ego.y, ego.yaw, SPEC)])
+
+    rect("drivable", ego.x - 100, ego.x + 200, -5.25 if two_lanes else -1.75, 1.75)
+    if tl_line_x is not None:
+        rect("tl_stop", tl_line_x, tl_line_x + 1.0, -1.75, 1.75)
+    if stop_sign_x is not None:
+        rect("stop_sign", stop_sign_x, stop_sign_x + 1.0, -1.75, 1.75)
+    for o in objects:
+        ch = "pedestrians" if o.kind == "pedestrian" else "vehicles"
+        fill_convex(grid[CHANNELS.index(ch)],
+                    [world_to_grid(box_corners(o.x, o.y, o.yaw, o.length / 2, o.width / 2), ego.x, ego.y, ego.yaw, SPEC)])
+    return BEV(grid=grid, resolution=SPEC.res, channels=CHANNELS, objects=list(objects))
+
+
+def ego_at(x, v, y=0.0):
+    return EgoState(x=x, y=y, yaw=0.0, speed=v, t=0.0, speed_limit=50 / 3.6)
+
+
+def plan(ego, **kw):
+    p = LatticePlanner(LatticeConfig())
+    return p, p.plan(make_bev(ego, **kw), ego, ROUTE)
+
+
+def test_empty_road_accelerates_in_lane():
+    _, tr = plan(ego_at(20.0, 0.0))
+    assert tr.info["n_feasible"] > 0 and not tr.info["fallback"]
+    assert tr.info["chosen_d"] == 0.0
+    assert tr.v[5] > 0.5  # the speed handed to the controller (0.5 s preview) is above the current 0 m/s
+    assert np.all(np.diff(tr.s) > 0)
+
+
+def test_goes_around_a_stopped_car_when_the_left_lane_is_free():
+    blocker = Track(id=1, x=50.0, y=0.0, vx=0.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
+    _, tr = plan(ego_at(20.0, 8.0), objects=[blocker])
+    assert tr.info["chosen_d"] == pytest.approx(-3.5)  # left lane (CARLA: −y is left)
+    assert not tr.info["fallback"]
+
+
+def test_stops_behind_a_stopped_car_when_there_is_no_other_lane():
+    blocker = Track(id=1, x=50.0, y=0.0, vx=0.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
+    _, tr = plan(ego_at(20.0, 8.0), two_lanes=False, objects=[blocker])
+    assert tr.info["chosen_kind"] == "stop:obstacle"
+    front_at_end = float(np.max(tr.info["s_plan"])) + LatticeConfig().ego_half_length
+    assert front_at_end <= 50.0 - 2.3 - 1.0  # stops before the blocker's rear bumper with a gap
+
+
+def test_stops_for_a_red_light_it_can_stop_for():
+    cfg = LatticeConfig()
+    _, tr = plan(ego_at(20.0, 8.0), tl_line_x=45.0)
+    assert tr.info["chosen_kind"] == "stop:red_light"
+    assert float(np.max(tr.info["s_plan"])) + cfg.ego_half_length <= 45.0 - cfg.stop_gap + 1e-6
+
+
+def test_does_not_slam_on_the_brakes_for_a_red_line_it_cannot_stop_for():
+    # 14 m/s with the line 3 m ahead of the front bumper: stopping needs 14²/(2·6) = 16 m > 3 m → proceed
+    _, tr = plan(ego_at(20.0, 14.0), tl_line_x=20.0 + 2.45 + 3.0)
+    assert not tr.info["chosen_kind"].startswith("stop:red")
+    assert tr.info["n_feasible"] > 0
+
+
+def test_yields_to_a_crossing_pedestrian():
+    # walker 20 m ahead, 4 m to the right, crossing leftwards at 1.5 m/s: in our lane in ~2.7 s, when a car at
+    # 8 m/s would be there (20 m / 8 m/s = 2.5 s)
+    ped = Track(id=7, x=40.0, y=4.0, vx=0.0, vy=-1.5, length=0.6, width=0.6, kind="pedestrian", yaw=-math.pi / 2)
+    _, tr = plan(ego_at(20.0, 8.0), objects=[ped])
+    v_plan = tr.info["v_plan"]
+    assert tr.info["reject_counts"].get("collision", 0) > 0
+    assert v_plan[25] < 6.0  # slower than the 8 m/s it would otherwise keep at t = 2.5 s
+
+
+def test_stop_sign_stop_then_go():
+    p = LatticePlanner(LatticeConfig())
+    cfg = p.cfg
+    line = 30.0
+    stop_point = line - cfg.stop_gap - cfg.ego_half_length
+    # approaching: must plan to stop
+    ego = ego_at(15.0, 6.0)
+    tr = p.plan(make_bev(ego, stop_sign_x=line), ego, ROUTE)
+    assert tr.info["chosen_kind"] == "stop:stop_sign"
+    # standing at the stop point: the stop is "served" …
+    ego = ego_at(stop_point, 0.0)
+    p.plan(make_bev(ego, stop_sign_x=line), ego, ROUTE)
+    # … so on the next tick it may go
+    tr = p.plan(make_bev(ego, stop_sign_x=line), ego, ROUTE)
+    assert not tr.info["chosen_kind"].startswith("stop:stop_sign")
+    assert tr.v[5] > 0.3
+
+
+def test_output_includes_path_behind_the_ego_and_a_tail():
+    _, tr = plan(ego_at(20.0, 5.0))
+    assert tr.xy[0, 0] == pytest.approx(18.0, abs=0.01)  # 2 m behind
+    assert tr.s[-1] > 30.0

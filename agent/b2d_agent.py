@@ -12,6 +12,7 @@ Run via eval/run_b2d.sh, which puts Bench2Drive and this repo on PYTHONPATH.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import time
@@ -25,16 +26,22 @@ from leaderboard.autoagents.autonomous_agent import (
 )
 from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 
+from bev.oracle import OracleBEV, OracleBEVConfig
+from bev.viz import VideoWriter
+from bev.viz import render as render_bev
 from control.pp_pid import PPPIDConfig, PurePursuitPID, VehicleGeometry
 from core.config import AgentConfig, build_params, load_config, parse_agent_config_arg
 from core.logging import TickLogger, write_summary
-from core.types import Control, EgoState, Route
+from core.types import BEV, Control, EgoState, Route, SensorFrame
+from planning.lattice import LatticeConfig, LatticePlanner
 from planning.route import build_route
 from planning.route_follow import RouteFollowConfig, RouteFollower
 
 DT = 0.05  # the leaderboard runs at 20 Hz
 
-PLANNERS = {"route_follow": (RouteFollower, RouteFollowConfig)}
+BEV_PROVIDERS = {"oracle": (OracleBEV, OracleBEVConfig)}
+PLANNERS = {"route_follow": (RouteFollower, RouteFollowConfig), "lattice": (LatticePlanner, LatticeConfig)}
+TERMS = ("lat_jerk", "lon_jerk", "offset", "speed", "proximity", "consistency", "lane_change")
 CONTROLLERS = {"pp_pid": (PurePursuitPID, PPPIDConfig)}
 
 
@@ -96,9 +103,8 @@ class ModularAgent(AutonomousAgent):
         self.cfg: AgentConfig = load_config(conf_path)
         self.save_name = save_name or time.strftime("route_%Y%m%d_%H%M%S")
 
-        for slot in ("bev", "safety"):
-            if getattr(self.cfg, slot).type != "none":
-                raise NotImplementedError(f"{slot} type '{getattr(self.cfg, slot).type}' not implemented yet")
+        if self.cfg.safety.type != "none":
+            raise NotImplementedError(f"safety type '{self.cfg.safety.type}' not implemented yet")
 
         p_cls, p_params = PLANNERS[self.cfg.planner.type]
         self.planner = p_cls(build_params(p_params, self.cfg.planner.params, "planner"))
@@ -108,11 +114,22 @@ class ModularAgent(AutonomousAgent):
 
         out = Path(os.environ.get("B2D_RESULTS_DIR", "agent_logs"))
         self.log_dir = out / "ticks"
+        self.bev = None
+        self.video = None
+        if self.cfg.bev.type != "none":
+            b_cls, b_params = BEV_PROVIDERS[self.cfg.bev.type]
+            bev_cfg = build_params(b_params, self.cfg.bev.params, "bev")
+            self.bev = b_cls(bev_cfg)
+            self.bev.set_route(self.route)
+            if getattr(bev_cfg, "video", False):
+                self.video = VideoWriter(self.log_dir / f"{self.save_name}_bev.mp4")
         self.ticks = TickLogger(self.log_dir / f"{self.save_name}.csv") if self.cfg.log_every_tick else None
         self._n = 0
         self._abs_cte: list[float] = []
-        self._lat: dict[str, list[float]] = {"planner": [], "controller": [], "total": []}
+        self._lat: dict[str, list[float]] = {"bev": [], "planner": [], "controller": [], "total": []}
         self._geom_source = "unset"
+        self._cand_log: dict[str, list] = {k: [] for k in ("tick", "id", "kind", "d_target", "feasible", "reason", "cost", *TERMS)}
+        self._kinds: dict[str, int] = {}
 
     def sensors(self):
         # B0 needs only speed. Every camera costs rendering time (DummyAgent's suite ran at 1.1x real time).
@@ -139,17 +156,26 @@ class ModularAgent(AutonomousAgent):
 
         ego = self._ego_state(hero, input_data, timestamp)
 
+        tb = time.perf_counter()
+        bev: BEV | None = self.bev.get(SensorFrame({}, ego.frame, ego.t), ego) if self.bev is not None else None
         t1 = time.perf_counter()
-        traj = self.planner.plan(None, ego, self.route)
+        traj = self.planner.plan(bev, ego, self.route)
         t2 = time.perf_counter()
         ctrl: Control = self.controller.step(traj, ego)
         t3 = time.perf_counter()
 
         cte = float(traj.info.get("cte", float("nan")))
         self._abs_cte.append(abs(cte))
-        lat = {"planner": (t2 - t1) * 1e3, "controller": (t3 - t2) * 1e3, "total": (t3 - t0) * 1e3}
+        lat = {"bev": (t1 - tb) * 1e3, "planner": (t2 - t1) * 1e3, "controller": (t3 - t2) * 1e3,
+               "total": (t3 - t0) * 1e3}
+        if self.video is not None and bev is not None:
+            cands = [(c["kind"], c["xy"]) for c in traj.info.get("candidates", [])] + [("chosen", traj.xy)]
+            self.video.write(render_bev(bev.grid, bev.channels, self.bev.spec, trajectories=cands,
+                                        ego_pose=(ego.x, ego.y, ego.yaw),
+                                        text=f"t {ego.t:6.1f} s  v {ego.speed:4.1f} m/s  bev {lat['bev']:4.1f} ms"))
         for k, v in lat.items():
             self._lat[k].append(v)
+        self._log_candidates()
         if self.ticks is not None:
             dbg = self.controller.debug
             self.ticks.log({
@@ -158,8 +184,13 @@ class ModularAgent(AutonomousAgent):
                 "route_s": float(traj.info["route_s"]), "route_len": float(traj.info["route_len"]),
                 "cte": cte, "v_target": dbg["v_target"], "lookahead": dbg["lookahead"], "delta": dbg["delta"],
                 "steer": ctrl.steer, "throttle": ctrl.throttle, "brake": ctrl.brake, "traj_id": traj.id,
-                "lat_planner_ms": lat["planner"], "lat_controller_ms": lat["controller"],
+                "lat_bev_ms": lat["bev"], "lat_planner_ms": lat["planner"], "lat_controller_ms": lat["controller"],
                 "lat_total_ms": lat["total"],
+                "n_candidates": traj.info.get("n_candidates", 1), "n_feasible": traj.info.get("n_feasible", 1),
+                "chosen_kind": traj.info.get("chosen_kind", "route"), "chosen_d": traj.info.get("chosen_d", 0.0),
+                "chosen_cost": traj.info.get("chosen_cost", 0.0), "fallback": int(traj.info.get("fallback", False)),
+                "rejects": json.dumps(traj.info.get("reject_counts", {}), separators=(",", ":")),
+                "stops": json.dumps(traj.info.get("stops", []), separators=(",", ":")),
             })
         self._n += 1
         return carla.VehicleControl(steer=ctrl.steer, throttle=ctrl.throttle, brake=ctrl.brake)
@@ -167,12 +198,22 @@ class ModularAgent(AutonomousAgent):
     def destroy(self):
         if getattr(self, "ticks", None) is not None:
             self.ticks.close()
+        if getattr(self, "video", None) is not None:
+            self.video.close()
         if getattr(self, "_n", 0) == 0:
             return
 
         def pct(a: list[float], q: float) -> float:
             return float(np.percentile(a, q)) if a else float("nan")
 
+        if self._cand_log["tick"]:
+            np.savez_compressed(
+                self.log_dir / f"{self.save_name}_candidates.npz",
+                kinds=np.array(sorted(self._kinds, key=self._kinds.get)),
+                **{k: np.asarray(v, dtype=np.int32 if k in ("tick", "id", "kind") else
+                                 np.uint8 if k == "feasible" else np.float16) for k, v in self._cand_log.items()
+                   if k != "reason"},
+                reason=np.array(self._cand_log["reason"]))
         g = getattr(self, "_geom", None)
         write_summary(self.log_dir / f"{self.save_name}_summary.json", {
             "config": self.cfg.name, "ticks": self._n, "route_length_m": self.route.length,
@@ -183,6 +224,23 @@ class ModularAgent(AutonomousAgent):
         })
 
     # ---- helpers -------------------------------------------------------------------------
+
+    def _log_candidates(self) -> None:
+        """Every candidate's cost terms on every tick (Phase 2 logging), compact: written once per route."""
+        cands = getattr(self.planner, "last", None)
+        if not cands:
+            return
+        L = self._cand_log
+        for k in cands:
+            L["tick"].append(self._n)
+            L["id"].append(k.id)
+            L["kind"].append(self._kinds.setdefault(k.kind, len(self._kinds)))
+            L["d_target"].append(k.d_target)
+            L["feasible"].append(int(k.feasible))
+            L["reason"].append(k.reason)
+            L["cost"].append(k.cost if k.feasible else np.inf)
+            for name in TERMS:
+                L[name].append(k.terms.get(name, np.nan))
 
     def _ego_state(self, hero: carla.Vehicle, input_data, timestamp: float) -> EgoState:
         """Ground-truth pose (D-008) + speedometer speed (signed, forward)."""

@@ -35,6 +35,19 @@ class RouteFollowConfig:
     search_window: int = 60  # [route points ≈ m] how far ahead to look when tracking progress
 
 
+def speed_profile(s: np.ndarray, kappa: np.ndarray, v_cap: float, a_lat_max: float, a_dec: float,
+                  stop_at_end: bool = False) -> np.ndarray:
+    """Steps 1–3 of the module docstring. Shared with the lattice planner (its speed reference), so B0 → B1
+    changes the planner, not the speed policy."""
+    v = np.minimum(v_cap, np.sqrt(a_lat_max / np.maximum(np.abs(kappa), 1e-4)))
+    if stop_at_end:
+        v[-1] = 0.0  # the route ends inside the horizon: plan to stop at the goal
+    ds = np.diff(s)
+    for i in range(len(v) - 2, -1, -1):  # backward pass
+        v[i] = min(v[i], np.sqrt(v[i + 1] ** 2 + 2.0 * a_dec * ds[i]))
+    return v
+
+
 class RouteFollower:
     """Implements the Planner protocol. Stateful: remembers progress along the route."""
 
@@ -65,12 +78,7 @@ class RouteFollower:
         if c.use_speed_limit and ego.speed_limit is not None and ego.speed_limit > 0:
             v_cap = ego.speed_limit
         v_cap = min(v_cap, c.v_hard_max)
-        v = np.minimum(v_cap, np.sqrt(c.a_lat_max / np.maximum(np.abs(kappa), 1e-4)))
-        if i1 == len(route.s) - 1:
-            v[-1] = 0.0  # the route ends inside the horizon: plan to stop at the goal
-        ds = np.diff(s)
-        for i in range(len(v) - 2, -1, -1):  # backward pass
-            v[i] = min(v[i], np.sqrt(v[i + 1] ** 2 + 2.0 * c.a_dec * ds[i]))
+        v = speed_profile(s, kappa, v_cap, c.a_lat_max, c.a_dec, stop_at_end=(i1 == len(route.s) - 1))
 
         return Trajectory(xy=xy, s=s, v=v, id=0,
                           info={"route_s": proj.s, "route_len": route.length, "cte": proj.cte, "v_cap": v_cap})

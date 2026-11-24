@@ -1,0 +1,77 @@
+"""Static BEV map layers (bev/map_layer.py), offline from Town05's OpenDRIVE (no CARLA server needed)."""
+
+import math
+import os
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+carla = pytest.importorskip("carla")
+
+from bev.map_layer import SS, MapLayer, _cover, build_segments
+from bev.rasterize import GridSpec, world_to_grid
+
+XODR = Path(os.environ.get("CARLA_ROOT", Path.home() / "av/carla")) / "CarlaUE4/Content/Carla/Maps/OpenDrive/Town05.xodr"
+SPEC = GridSpec()
+
+
+@pytest.fixture(scope="module")
+def town05():
+    if not XODR.exists():
+        pytest.skip(f"no {XODR}")
+    m = carla.Map("Town05", XODR.read_text())
+    return m, MapLayer(build_segments(m), SPEC)
+
+
+def _straight_pose(m, k=3):
+    w = [w for w in m.generate_waypoints(10.0) if not w.is_junction][len(m.generate_waypoints(10.0)) // k]
+    t = w.transform
+    return w, t.location.x, t.location.y, math.radians(t.rotation.yaw)
+
+
+def test_ego_on_drivable_and_lane_lines_half_a_lane_away(town05):
+    m, ml = town05
+    w, ex, ey, eyaw = _straight_pose(m)
+    drv, lanes = ml.render(ex, ey, eyaw)
+    row, col = int(SPEC.ego_row), int(SPEC.ego_col)
+    assert drv[row, col] == 1.0
+    cols = np.nonzero(lanes[row])[0]
+    left = (col - max(c for c in cols if c < col) - 0.5) * SPEC.res
+    right = (min(c for c in cols if c >= col) + 0.5 - col) * SPEC.res
+    assert left == pytest.approx(w.lane_width / 2, abs=SPEC.res) and right == pytest.approx(w.lane_width / 2, abs=SPEC.res)
+
+
+def test_tiled_render_matches_direct_drawing(town05):
+    m, ml = town05
+    rng = np.random.default_rng(0)
+    wps = m.generate_waypoints(25.0)
+    for k in rng.choice(len(wps), 5, replace=False):
+        t = wps[k].transform
+        ex, ey, eyaw = t.location.x, t.location.y, math.radians(t.rotation.yaw) + rng.uniform(-0.3, 0.3)
+        drv, _ = ml.render(ex, ey, eyaw)
+        polys = [ml.segs.quads[i] for i in ml.tree.query_ball_point([ex, ey], SPEC.radius_m + 5)]
+        polys += [ml.segs.junction_hulls[j] for j in ml.jtree.query_ball_point([ex, ey], SPEC.radius_m + 60)]
+        c = np.zeros((SPEC.height * SS, SPEC.width * SS), np.uint8)
+        for p in polys:
+            rc = world_to_grid(p, ex, ey, eyaw, SPEC)
+            cv2.fillConvexPoly(c, np.round((rc[:, ::-1] * SS - 0.5) * 16).astype(np.int32), 255, shift=4)
+        direct = _cover(c, SPEC, 0.5)
+        assert (drv != direct).sum() <= 0.02 * max(direct.sum(), 1)
+
+
+def test_junction_interior_is_drivable(town05):
+    _, ml = town05
+    hull = ml.segs.junction_hulls[0]
+    cx, cy = hull.mean(axis=0)
+    drv, _ = ml.render(cx, cy, 0.0)
+    assert drv[int(SPEC.ego_row), int(SPEC.ego_col)] == 1.0
+
+
+def test_one_fillpoly_call_over_overlapping_polygons_leaves_a_hole():
+    """Regression note for D-025: why map_layer fills each polygon separately."""
+    a = np.zeros((40, 40), np.uint8)
+    polys = [np.array([[5, 5], [25, 5], [25, 25], [5, 25]], np.int32), np.array([[15, 15], [35, 15], [35, 35], [15, 35]], np.int32)]
+    cv2.fillPoly(a, polys, 255)
+    assert a[20, 20] == 0  # OpenCV's even-odd behaviour; if this ever changes, the workaround is harmless
