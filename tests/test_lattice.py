@@ -18,7 +18,7 @@ SPEC = GridSpec()
 ROUTE = build_route(np.array([[0.0, 0.0], [400.0, 0.0]]), step=1.0)
 
 
-def make_bev(ego: EgoState, two_lanes=True, tl_line_x=None, stop_sign_x=None, objects=()):
+def make_bev(ego: EgoState, two_lanes=True, tl_line_x=None, stop_sign_x=None, objects=(), left_oncoming=False):
     grid = np.zeros((len(CHANNELS), SPEC.height, SPEC.width), np.float32)
 
     def rect(ch, x0, x1, y0, y1):
@@ -26,6 +26,7 @@ def make_bev(ego: EgoState, two_lanes=True, tl_line_x=None, stop_sign_x=None, ob
         fill_convex(grid[CHANNELS.index(ch)], [world_to_grid(poly, ego.x, ego.y, ego.yaw, SPEC)])
 
     rect("drivable", ego.x - 100, ego.x + 200, -5.25 if two_lanes else -1.75, 1.75)
+    rect("same_direction", ego.x - 100, ego.x + 200, -1.75 if left_oncoming or not two_lanes else -5.25, 1.75)
     if tl_line_x is not None:
         rect("tl_stop", tl_line_x, tl_line_x + 1.0, -1.75, 1.75)
     if stop_sign_x is not None:
@@ -115,3 +116,17 @@ def test_output_includes_path_behind_the_ego_and_a_tail():
     _, tr = plan(ego_at(20.0, 5.0))
     assert tr.xy[0, 0] == pytest.approx(18.0, abs=0.01)  # 2 m behind
     assert tr.s[-1] > 30.0
+
+
+def test_two_way_road_still_goes_around_a_stopped_car_through_the_oncoming_lane():
+    blocker = Track(id=1, x=50.0, y=0.0, vx=0.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
+    _, tr = plan(ego_at(20.0, 8.0), objects=[blocker], left_oncoming=True)
+    assert tr.info["chosen_d"] == pytest.approx(-3.5)  # Bench2Drive's "TwoWays" scenarios need exactly this
+    assert tr.info["chosen_terms"]["oncoming"] > 0
+
+
+def test_two_way_road_follows_a_slow_car_instead_of_pulling_into_oncoming_traffic():
+    lead = Track(id=1, x=45.0, y=0.0, vx=4.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
+    _, tr = plan(ego_at(20.0, 6.0), objects=[lead], left_oncoming=True)
+    assert abs(tr.info["chosen_d"]) < 1.0
+    assert tr.info["chosen_terms"]["oncoming"] == 0.0

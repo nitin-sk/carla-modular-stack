@@ -22,7 +22,7 @@ oracle → learned swap: same grid, different provider, so any change in driving
   roughly matches. **16 m behind:** enough to see a car approaching in the next lane before a lane change.
 - **±24 m sideways:** a junction's cross traffic is visible about 2–3 s before it arrives.
 
-## Channels (D-026: 7 instead of the default 6)
+## Channels (D-026/D-030: 8 instead of the default 6)
 | # | name | from (oracle) | why |
 |---|---|---|---|
 | 0 | drivable | driving lanes + junction interiors (map) | road bounds for the planner |
@@ -32,6 +32,7 @@ oracle → learned swap: same grid, different provider, so any change in driving
 | 4 | pedestrians | walkers + bicycles (≥ 1 × 1 m) | collision checks, extra margin |
 | 5 | tl_stop | stop lines of red/yellow lights | stay stopped |
 | 6 | stop_sign | stop lines of stop signs | stop, then go |
+| 7 | same_direction | lanes heading within ±90° of the ego + junctions (map) | cost for using oncoming lanes |
 
 Red lights and stop signs both produce a stop line but mean different things. In one channel, neither the planner
 nor a learned model could tell "wait for green" from "stop, then proceed", so we split them.
@@ -77,8 +78,8 @@ CARLA's frame is **left-handed** (x east, **y south = right**, yaw clockwise see
 7. **Large maps:** always query the map with the real z (Town12 roads sit at z ≈ 340 m; D-014).
 
 ## Explain it in 60 seconds
-"My planner never sees the simulator directly. It sees a 7-channel bird's-eye grid: drivable road, lane lines, the
-route, vehicles, pedestrians, and two kinds of stop line, at 0.5 m per cell, 64 m ahead and 16 m behind, plus a
+"My planner never sees the simulator directly. It sees an 8-channel bird's-eye grid: drivable road, lane lines, the
+route, vehicles, pedestrians, two kinds of stop line and which lanes run my way, at 0.5 m per cell, 64 m ahead and 16 m behind, plus a
 list of objects with velocities for prediction. In the oracle version I rasterise it from simulator truth, and later
 a LiDAR network produces the same grid. That makes the perception gap measurable as a clean A/B. Most of the work
 was getting the geometry exactly right: CARLA's left-handed frame, OpenCV's off-by-one fills, and keeping it at

@@ -135,8 +135,13 @@ class LatticePlanner:
 
         cands = self._generate(fs, t, v_ref_grid, s_grid, stops, leads)
         self._cache: dict = {}
+        # Progress is measured against a TRAFFIC-LIMITED reference: with a moving lead in our lane, nobody can
+        # usefully go faster than it, so overtaking it earns nothing on the speed term. Without this, following a
+        # 4 m/s lead under a 13.9 m/s limit cost 83 and pulling into the oncoming lane 59 (tests/test_lattice.py).
+        # Stopped blockers (< 1 m/s) are obstacles, not leads, so the car still goes around them.
+        v_cost_grid = np.minimum(v_ref_grid, min(leads)) if leads else v_ref_grid
         for cand in cands:
-            self._evaluate(cand, fs, ref, bev, ego, objects, stops, s_grid, v_ref_grid)
+            self._evaluate(cand, fs, ref, bev, ego, objects, stops, s_grid, v_cost_grid)
         feas = [k for k in cands if k.feasible]
         if feas:
             best = min(feas, key=lambda k: k.cost)
@@ -352,7 +357,8 @@ class LatticePlanner:
                 return self._reject(k, "collision")
         # 6. cost
         v_ref_t = np.interp(k.s_t, s_grid, v_ref_grid)
-        k.cost, k.terms = candidate_cost(k, v_ref_t, prox, self._prev_d_target, fs.d, c.weights, c.dt)
+        oncoming = _oncoming_fraction(bev, ego, k.xy)
+        k.cost, k.terms = candidate_cost(k, v_ref_t, prox, self._prev_d_target, fs.d, c.weights, c.dt, oncoming)
 
     @staticmethod
     def _reject(k: Candidate, reason: str) -> None:
@@ -403,6 +409,22 @@ def _grid_fraction(bev: BEV, ego: EgoState, pts: np.ndarray, channel: str) -> fl
     if not ok.any():
         return 1.0
     return float(np.mean(bev.grid[bev.channels.index(channel)][r[ok], col[ok]] > 0.5))
+
+
+def _oncoming_fraction(bev: BEV | None, ego: EgoState, pts: np.ndarray) -> float:
+    """Share of in-grid path points on drivable cells that are NOT same-direction (0 if the BEV has no such channel)."""
+    if bev is None or "same_direction" not in bev.channels:
+        return 0.0
+    from bev.rasterize import GridSpec, world_to_grid
+    spec = GridSpec(res=bev.resolution, height=bev.grid.shape[1], width=bev.grid.shape[2])
+    rc = world_to_grid(pts, ego.x, ego.y, ego.yaw, spec)
+    r, col = np.floor(rc[:, 0]).astype(int), np.floor(rc[:, 1]).astype(int)
+    ok = (r >= 0) & (r < spec.height) & (col >= 0) & (col < spec.width)
+    if not ok.any():
+        return 0.0
+    drv = bev.grid[bev.channels.index("drivable")][r[ok], col[ok]] > 0.5
+    same = bev.grid[bev.channels.index("same_direction")][r[ok], col[ok]] > 0.5
+    return float(np.mean(drv & ~same))
 
 
 def _collision(k: Candidate, objects: list[Track], c: LatticeConfig, ego: EgoState, fs: FrenetState) -> tuple[bool, float]:

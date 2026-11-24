@@ -273,6 +273,7 @@ Each entry records a choice between real alternatives. Format: context, options 
 **Options considered:** (a) one channel + type from simulator metadata (unavailable to the learned BEV); (b) value-coded channel (1.0 light, 0.5 sign), awkward for per-channel sigmoid outputs; (c) two channels.
 **Decision:** (c): `[drivable, lane_lines, route, vehicles, pedestrians, tl_stop, stop_sign]`. Bicycles go in `pedestrians` (vulnerable road users); spawned static props in `vehicles` (obstacles). Pedestrian boxes have a 1 × 1 m minimum footprint so they never fall between cell centres. The stop-then-go memory lives in the planner.
 **Trade-offs:** one more channel for the learned model; easy to merge back if Nitin prefers the default.
+**Update (D-030):** an eighth channel, `same_direction`, was added at Nitin's request (lane direction for the planner).
 **Interview soundbite:** "A stop line from a red light and from a stop sign look identical but demand different behaviour, so they're different channels."
 
 ## D-027: b0_dev_v2 supersedes b0_dev as the B0 dev reference (Phase 1 → 2, D-018 rerun rule)
@@ -280,3 +281,38 @@ Each entry records a choice between real alternatives. Format: context, options 
 **Result (PRIVILEGED; dev only; not comparable to published baselines):** no crashes or retries in any seed (each seed ran as 2 parts of 10 routes). Seed 0: **DS 57.27** (b0_dev: 56.22 with the crash scored 0), SR 25.0, RC 91.0. Three seeds: **DS 55.25 ± 2.19** [52.91–57.27], SR 23.33 ± 2.89, RC 91.00 ± 0.00, 11.82 ± 1.00 infractions/km, ability mean 34.67 ± 2.31. Seed 0 reproduced the scratch `chunk10` run exactly (57.27).
 **What changed vs b0_dev:** only 24906 in seed 0 (0 → 20.91, +1.05 DS); everything else is identical. Mean |CTE| is now 0.218 ± 0.030 m because 24906 (stuck behind an obstacle, CTE 1.47 m) is included in all seeds.
 **Known benchmark issues** affecting these numbers (6673, 24519, VehicleTurningRoutePedestrian double-counting) are in `docs/BENCHMARK_ISSUES.md`; official scoring unchanged.
+
+## D-028: Lattice planner design v0 (Phase 2, B1)
+**Context:** B1 needs a planner that avoids static and moving obstacles, stops for red lights and stop signs, and changes lanes around blockers, within the 50 ms tick together with the BEV.
+**Options considered:** (a) Frenet lattice (sampled quintic/quartic candidates, hard checks, weighted cost); (b) graph search (hybrid A*) on the BEV; (c) optimisation-based (e.g. QP/iLQR) trajectory generation.
+**Decision:** (a), `planning/lattice.py`. Lateral quintics to d ∈ {0, ±0.5, ±1, ±3.5 m} in {2, 3.5 s}; longitudinal quartics to {100, 70, 40 %} of B0's reference speed in {2, 4 s}, follow-the-lead, quintic stops in {2–5 s} per stop target (red light, unserved stop sign, route end, blocking obstacle), emergency brake: ≈ 105–195 candidates over a 5 s horizon at 0.1 s. Hard checks: accel ∈ [−6, 3] m/s², κ ≤ 0.25 /m, lateral accel ≤ 4 m/s², footprint on drivable cells, no crossing a red/stop-sign line we can stop for (≤ 6 m/s²), no collision with constant-velocity predictions. Cost weights v0 in `planning/costs.py` (lat jerk 0.05, lon jerk 0.02, offset 2, speed 1, proximity 5, consistency 0.5, lane change 5).
+**Also decided (found by tests, docs/concepts/frenet_lattice.md):**
+- a **temporal collision buffer** (±1.5 s pedestrians, ±0.5 s vehicles): without it the planner accelerated to 12 m/s to pass in front of a crossing pedestrian;
+- stop lines found by sampling the route through the grid are moved back one cell (the car otherwise stopped 0.5 m late);
+- the trajectory handed to the controller carries speeds **0.5 s ahead in time** (our pure pursuit + PID reads the speed at the rear-axle projection; an unshifted plan only ever asks for the current speed);
+- B0's speed profile is the lattice's speed reference (shared function), so B0 → B1 changes the planner, not the speed policy;
+- stop-then-go memory for stop signs lives in the planner (served once ≤ 0.3 m/s within 4 m of the line).
+**Measured (synthetic, `tests/test_lattice.py`):** 8/8 behaviour tests pass. Plan time p50 11.0 ms (105 candidates, empty road), 20.4 ms (195 candidates, 8 vehicles + 1 pedestrian) after caching shared profiles (from 13.4 / 25.4 ms).
+**Trade-offs / risks:** constant-velocity prediction is wrong for turning vehicles at junctions; the left lane may be oncoming traffic (the BEV doesn't encode lane direction), so overtaking relies on collision checks against oncoming objects; pedestrians standing near the kerb may cause over-cautious stops. All to be judged on dev.
+**How we'll know it was right:** B1 vs B0 on dev: fewer vehicle collisions and red-light infractions per km, Overtaking/Emergency_Brake ability up, latency p95 within budget.
+**Interview soundbite:** "About 150 polynomial candidates every 50 ms, hard safety checks with a time buffer so it can't squeeze past a pedestrian, and a cost that reuses the baseline's speed policy, so the comparison isolates planning."
+
+## D-029: MPC design v0 (Phase 2, B2)
+**Context:** B2 swaps pure pursuit for an MPC with steering-angle, steering-rate and acceleration constraints at 20 Hz.
+**Options considered:** (a) CasADi + IPOPT nonlinear MPC; (b) linearised kinematic-bicycle MPC as a QP with OSQP; (c) LQR.
+**Decision:** (b), `control/mpc.py`: path-error coordinates, linearised around the path curvature with feedforward δ_ff = atan(Lκ), N = 20, dt = 0.1 s (2 s), weights q_y 1, q_ψ 2, q_v 0.5, r_δ 0.1, r_a 0.05, r_Δδ 20, r_Δa 2; |δ| ≤ max steer, |δ̇| ≤ 0.6 rad/s, a ∈ [−6, 3] m/s². Throttle/brake via the unchanged B0/B1 speed PID tracking the MPC's speed 0.3 s ahead (cascade; avoids calibrating CARLA's throttle map).
+**Why:** solves in ≈ 1 ms (p95 1.5 ms, `tests/test_mpc.py`); constraints are first-class; nonlinearity is mild at urban speeds; the cascade keeps B1 → B2 a single change.
+**Bug found:** the first-step rate bound used the model step (0.1 s) although it's applied every 0.05 s tick, allowing 1.2 rad/s (2× the limit); fixed to use the tick period.
+**Trade-offs / risks:** the speed PID still produces throttle/brake switching; if B2's longitudinal jerk barely improves, calibrate an acceleration→throttle map and drop the cascade (new decision).
+**How we'll know it was right:** B1 vs B2: cross-track error, p95 lateral/longitudinal jerk (D-020 metrics), lane invasions, solve time p50/p95.
+**Interview soundbite:** "A 103-variable QP solved in a millisecond, linearised around the path's own curvature so the feedforward steering is exact; the tests caught that my rate limit was twice too loose because the model step and the control period differ."
+
+## D-030: Lane direction for the planner: oracle `same_direction` channel + `oncoming` cost (Phase 2, Nitin's request)
+**Context:** the lattice's lane changes and nudges could move into an oncoming lane, because the BEV said "drivable" but not which way the lane runs. Nitin asked for lane-direction information before B1 runs.
+**Options considered:** (a) an oracle channel marking same-direction lanes, used as a cost; (b) the same channel used as a hard constraint; (c) a cost from map lookups inside the planner (not via the BEV, so no learned counterpart).
+**Decision:** (a). New channel 7 `same_direction`: lanes whose travel direction is within ±90° of the ego's heading, plus junction interiors (no "oncoming" side there). Computed from the map: each world tile stores a per-pixel lane-heading code (uint8: 0 none, 1–254 direction, 255 junction), compared with the ego's yaw every tick through a lookup table, so it costs no extra drawing. New cost term `oncoming` = share of the candidate's path on drivable cells that are not same-direction, weight 20.
+**Why not a hard ban:** Bench2Drive's TwoWays scenarios (AccidentTwoWays, ConstructionObstacleTwoWays, ParkedObstacleTwoWays, HazardAtSideLaneTwoWays: 34 of 220 routes) can only be passed by briefly using the oncoming lane. With weight 20, going around a stopped blocker through it costs ≈ 32 vs ≈ 64 for waiting; collisions with oncoming objects stay hard-rejected.
+**Found while adding it (fixed):** the speed term compared every candidate with the speed-limit reference, so following a 4 m/s lead (13.9 m/s limit) cost 83 while pulling into the oncoming lane to overtake cost 59. The speed term now uses a **traffic-limited reference**, min(v_ref, v_lead) for a moving lead in our lane; stopped blockers (< 1 m/s) are obstacles, not leads, and are still overtaken.
+**Verified:** `tests/test_map_layer.py` (Town05 two-way road: own lane same-direction, left neighbour not; junction interior allowed); `tests/test_lattice.py` (two-way road: goes around a stopped car through the oncoming lane; follows a 4 m/s car instead of pulling out).
+**Privileged:** yes, the channel comes from the map, so it's part of `oracle_bev`. Whether B4 may use map-derived channels (drivable, lane lines, same_direction) from the HD map is a Phase 4 decision.
+**Interview soundbite:** "The planner may use the oncoming lane, but it pays for it, so it does that only to get round a stopped obstacle, never to overtake moving traffic. Bench2Drive has 34 routes that require exactly that."

@@ -43,6 +43,10 @@ class AgentConfig:
     controller: ComponentConfig = field(default_factory=ComponentConfig)
     vehicle_fallback: dict[str, float] = field(default_factory=dict)  # used if CARLA geometry looks wrong
     log_every_tick: bool = True
+    # Fixed real-time budget per tick [ms]; 0 = off. When > 0, run_step waits until this much wall time has passed
+    # since the tick started, so every configuration spends the same real time per tick (D-031: on large maps,
+    # agent wall time per tick changes scenario outcomes). Actual compute time and overruns are logged per tick.
+    tick_budget_ms: float = 0.0
 
     def __post_init__(self):
         unknown = set(self.privileged) - set(PRIVILEGED)

@@ -8,6 +8,7 @@ Channels (docs/concepts/bev.md, D-024/D-026), ego-centred grid from bev.rasteriz
   4 pedestrians  walkers + bicycles (min 1 m × 1 m footprint so they never fall between cell centres)
   5 tl_stop      stop lines of RED or YELLOW traffic lights affecting a lane
   6 stop_sign    stop lines of stop signs (the planner owns the stop-then-go memory)
+  7 same_direction  lanes heading within ±90° of the ego + junction interiors (from the map; D-030)
 
 Also returns BEV.objects: every drawn actor as a Track (world frame, with velocity and yaw), so the planner can
 predict motion (Nitin's choice, D-024). For B4/B5, Phase 3's tracker fills `objects` from the learned grid instead.
@@ -70,7 +71,7 @@ class OracleBEV:
         sp = self.spec
         grid = np.zeros((len(CHANNELS), sp.height, sp.width), np.float32)
         ex, ey, eyaw = ego.x, ego.y, ego.yaw
-        grid[0], grid[1] = self._map_layer.render(ex, ey, eyaw)
+        grid[0], grid[1], grid[7] = self._map_layer.render(ex, ey, eyaw)
 
         if self.route is not None:
             near = np.hypot(*(self.route.xy - (ex, ey)).T) < sp.radius_m + 2.0

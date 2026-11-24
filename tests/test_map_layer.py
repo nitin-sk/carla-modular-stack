@@ -34,7 +34,7 @@ def _straight_pose(m, k=3):
 def test_ego_on_drivable_and_lane_lines_half_a_lane_away(town05):
     m, ml = town05
     w, ex, ey, eyaw = _straight_pose(m)
-    drv, lanes = ml.render(ex, ey, eyaw)
+    drv, lanes, _ = ml.render(ex, ey, eyaw)
     row, col = int(SPEC.ego_row), int(SPEC.ego_col)
     assert drv[row, col] == 1.0
     cols = np.nonzero(lanes[row])[0]
@@ -50,7 +50,7 @@ def test_tiled_render_matches_direct_drawing(town05):
     for k in rng.choice(len(wps), 5, replace=False):
         t = wps[k].transform
         ex, ey, eyaw = t.location.x, t.location.y, math.radians(t.rotation.yaw) + rng.uniform(-0.3, 0.3)
-        drv, _ = ml.render(ex, ey, eyaw)
+        drv, _, _ = ml.render(ex, ey, eyaw)
         polys = [ml.segs.quads[i] for i in ml.tree.query_ball_point([ex, ey], SPEC.radius_m + 5)]
         polys += [ml.segs.junction_hulls[j] for j in ml.jtree.query_ball_point([ex, ey], SPEC.radius_m + 60)]
         c = np.zeros((SPEC.height * SS, SPEC.width * SS), np.uint8)
@@ -65,8 +65,25 @@ def test_junction_interior_is_drivable(town05):
     _, ml = town05
     hull = ml.segs.junction_hulls[0]
     cx, cy = hull.mean(axis=0)
-    drv, _ = ml.render(cx, cy, 0.0)
+    drv, _, same = ml.render(cx, cy, 0.0)
     assert drv[int(SPEC.ego_row), int(SPEC.ego_col)] == 1.0
+    assert same[int(SPEC.ego_row), int(SPEC.ego_col)] == 1.0  # junctions have no "oncoming" side
+
+
+def test_same_direction_marks_own_lane_but_not_the_oncoming_one(town05):
+    m, ml = town05
+    # a two-way road: a driving waypoint whose left neighbour lane runs the opposite way
+    for w in m.generate_waypoints(10.0):
+        lft = w.get_left_lane()
+        if (not w.is_junction and lft is not None and lft.lane_type == carla.LaneType.Driving
+                and lft.lane_id * w.lane_id < 0):
+            break
+    t = w.transform
+    drv, _, same = ml.render(t.location.x, t.location.y, math.radians(t.rotation.yaw))
+    row, col = int(SPEC.ego_row), int(SPEC.ego_col)
+    assert same[row, col] == 1.0
+    left_col = col - round(w.lane_width / SPEC.res)  # one lane to the left
+    assert drv[row, left_col] == 1.0 and same[row, left_col] == 0.0
 
 
 def test_one_fillpoly_call_over_overlapping_polygons_leaves_a_hole():

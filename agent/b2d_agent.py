@@ -42,7 +42,7 @@ DT = 0.05  # the leaderboard runs at 20 Hz
 
 BEV_PROVIDERS = {"oracle": (OracleBEV, OracleBEVConfig)}
 PLANNERS = {"route_follow": (RouteFollower, RouteFollowConfig), "lattice": (LatticePlanner, LatticeConfig)}
-TERMS = ("lat_jerk", "lon_jerk", "offset", "speed", "proximity", "consistency", "lane_change")
+TERMS = ("lat_jerk", "lon_jerk", "offset", "speed", "proximity", "consistency", "lane_change", "oncoming")
 CONTROLLERS = {"pp_pid": (PurePursuitPID, PPPIDConfig), "mpc": (MPCController, MPCConfig)}
 
 
@@ -131,6 +131,7 @@ class ModularAgent(AutonomousAgent):
         self._geom_source = "unset"
         self._cand_log: dict[str, list] = {k: [] for k in ("tick", "id", "kind", "d_target", "feasible", "reason", "cost", *TERMS)}
         self._kinds: dict[str, int] = {}
+        self._overruns = 0
 
     def sensors(self):
         # B0 needs only speed. Every camera costs rendering time (DummyAgent's suite ran at 1.1x real time).
@@ -177,6 +178,16 @@ class ModularAgent(AutonomousAgent):
         for k, v in lat.items():
             self._lat[k].append(v)
         self._log_candidates()
+        # fixed real-time budget (D-031): pad this tick to cfg.tick_budget_ms of wall time
+        compute_ms = (time.perf_counter() - t0) * 1e3
+        overrun = 0
+        if self.cfg.tick_budget_ms > 0:
+            if compute_ms < self.cfg.tick_budget_ms:
+                time.sleep((self.cfg.tick_budget_ms - compute_ms) / 1e3)
+            else:
+                overrun = 1
+                self._overruns += 1
+        tick_wall_ms = (time.perf_counter() - t0) * 1e3
         if self.ticks is not None:
             dbg = self.controller.debug
             self.ticks.log({
@@ -186,7 +197,8 @@ class ModularAgent(AutonomousAgent):
                 "cte": cte, "v_target": dbg["v_target"], "lookahead": dbg["lookahead"], "delta": dbg["delta"],
                 "steer": ctrl.steer, "throttle": ctrl.throttle, "brake": ctrl.brake, "traj_id": traj.id,
                 "lat_bev_ms": lat["bev"], "lat_planner_ms": lat["planner"], "lat_controller_ms": lat["controller"],
-                "lat_total_ms": lat["total"],
+                "lat_total_ms": lat["total"], "compute_ms": compute_ms, "tick_wall_ms": tick_wall_ms,
+                "budget_overrun": overrun,
                 "n_candidates": traj.info.get("n_candidates", 1), "n_feasible": traj.info.get("n_feasible", 1),
                 "chosen_kind": traj.info.get("chosen_kind", "route"), "chosen_d": traj.info.get("chosen_d", 0.0),
                 "chosen_cost": traj.info.get("chosen_cost", 0.0), "fallback": int(traj.info.get("fallback", False)),
@@ -218,6 +230,7 @@ class ModularAgent(AutonomousAgent):
         g = getattr(self, "_geom", None)
         write_summary(self.log_dir / f"{self.save_name}_summary.json", {
             "config": self.cfg.name, "ticks": self._n, "route_length_m": self.route.length,
+            "tick_budget_ms": self.cfg.tick_budget_ms, "budget_overruns": self._overruns,
             "mean_abs_cte_m": float(np.mean(self._abs_cte)), "p95_abs_cte_m": pct(self._abs_cte, 95),
             "latency_ms": {k: {"p50": pct(v, 50), "p95": pct(v, 95), "max": max(v)} for k, v in self._lat.items()},
             "vehicle_geometry": {"source": self._geom_source, **(g.__dict__ if g else {}),
