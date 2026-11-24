@@ -66,6 +66,17 @@ max front-wheel angle (read it from the vehicle's physics control, never hard-co
 - Standard fix: **speed-scheduled** L_d = clip(k · v, L_min, L_max), e.g. k ≈ 0.8–1.0 s.
   Then L_d behaves like a "time headway", like following distance.
 
+### The frame rotation (the step to study)
+World → car frame is a rotation by **−ψ**:
+```
+x_l =  cos ψ · dx + sin ψ · dy      (metres ahead)
+y_l = −sin ψ · dx + cos ψ · dy      (metres to the right, in CARLA)
+```
+Worked check (the frame-trap test): ψ = 90° (car faces world +y), target offset (dx, dy) = (−2, 10) →
+x_l = 10, y_l = +2: 10 m ahead, 2 m to the **right** → steer right. In a right-handed textbook
+frame you'd expect world −x to be on the *left* of a car facing +y. That intuition is wrong in CARLA.
+Self-test: what are (x_l, y_l) for ψ = 180°, target offset (−5, 1)? (Answer: (5, −1), 5 m ahead, 1 m left.)
+
 ### Pitfalls
 - Target **behind** the car: sin α is symmetric about 90°, so a point 5 m behind gives the
   *same* steering as its mirror 5 m ahead (same circle). Always search for the target *ahead*.
@@ -94,7 +105,7 @@ CARLA-specific points:
 ## How it maps to our code
 | Concept | Where |
 |---|---|
-| Arc geometry | `control/pure_pursuit.py::pure_pursuit_steer` (**your turn**) + `tests/test_pure_pursuit.py` |
+| Arc geometry | `control/pure_pursuit.py::pure_pursuit_steer` (exercise skipped; implemented with line-by-line comments, **study step 2, the frame rotation**) + `tests/test_pure_pursuit.py` |
 | Rear-axle position, look-ahead point (along the path), δ → steer, PID → throttle/brake | `control/pp_pid.py::PurePursuitPID.step` + `tests/test_pp_pid.py` |
 | Vehicle geometry (wheelbase, rear-axle offset, max steer) read from CARLA physics | `agent/b2d_agent.py::vehicle_geometry`. Measured: L = 2.86 m, rear axle −1.38 m, δ_max = 70° |
 | Speed PID (anti-windup, derivative on measurement) | `control/pid.py::PID` + `tests/test_pid.py` |
