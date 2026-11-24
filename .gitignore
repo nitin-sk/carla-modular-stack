@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+results/
+data/
+*.mp4
+*.onnx
+*.engine
+*.pt
+.vscode/
