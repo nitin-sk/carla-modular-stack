@@ -11,3 +11,4 @@ never used for reported runs.
 | `eb_analyze.py` | from those dumps: scenario-actor motion, conflict point, timing, min distance to the ego |
 | `check_6673_trigger.py` | exact offline replica of OppositeVehicleRunningRedLight's collision-location math (route 6673) |
 | `inject_24519/sitecustomize.py` | via `EXTRA_PYTHONPATH` + `DIAG_LOG`: logs trigger and `KeepVelocity` atomics in memory (Bench2Drive files untouched; `run_b2d.sh` refuses injection for real runs) |
+| `walker_align_agent.py` | B0 agent + per-walker frame checks while driving (closes D-014's pedestrian gap) |
