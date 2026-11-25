@@ -29,6 +29,7 @@ from core.types import BEV, EgoState, Route, Track, Trajectory
 from planning.costs import CostWeights
 from planning.frenet import FrenetState, ReferenceLine
 from planning.quintic import Poly, quartic_coefficients, quintic_coefficients
+from planning.route import build_route, smooth_lane_changes
 from planning.route_follow import speed_profile
 
 
@@ -86,6 +87,11 @@ class LatticeConfig:
     # candidate's cost without proximity is ≥ the best checked total, nothing left can win. Same choice as checking
     # everything (tests/test_lattice.py compares both); unchecked candidates are logged as such.
     lazy_collision: bool = True
+    # D-036: spread GlobalRoutePlanner's one-step lane changes in the route over a speed-dependent distance
+    # (planning/route.smooth_lane_changes), sized for this lateral acceleration at the first tick's speed reference
+    smooth_lane_changes: bool = True
+    a_lat_lane_change: float = 1.0  # [m/s²]
+    lane_change_min_len: float = 10.0  # [m]
     stop_sign_served_speed: float = 0.3  # [m/s] a stop counts once we're this slow …
     stop_sign_served_dist: float = 4.0  # [m] … within this distance of the line
     # output
@@ -128,6 +134,8 @@ class LatticePlanner:
     def __init__(self, cfg: LatticeConfig):
         self.cfg = cfg
         self._ref: ReferenceLine | None = None
+        self._src_route: Route | None = None  # the route as given (the reference may be a smoothed copy, D-036)
+        self.lane_changes: list[dict] = []
         self._idx: int | None = None
         self._served_stop_s: list[float] = []
         self._prev_d_target = 0.0
@@ -137,8 +145,15 @@ class LatticePlanner:
     # ---- public ------------------------------------------------------------------------------------------------
     def plan(self, bev: BEV | None, ego: EgoState, route: Route) -> Trajectory:
         c = self.cfg
-        if self._ref is None or self._ref.route is not route:
-            self._ref, self._idx = ReferenceLine(route), None
+        if self._ref is None or self._src_route is not route:
+            self._src_route, self._idx = route, None
+            self.lane_changes = []
+            if c.smooth_lane_changes and route.raw_xy is not None:
+                xy, self.lane_changes = smooth_lane_changes(route.raw_xy, self._v_cap(ego), c.a_lat_lane_change,
+                                                            c.lane_change_min_len)
+                if self.lane_changes:
+                    route = build_route(xy, step=float(np.median(np.diff(route.s))))
+            self._ref = ReferenceLine(route)
         ref = self._ref
         fs, self._idx = ref.from_cartesian(ego.x, ego.y, ego.yaw, max(ego.speed, 0.0),
                                            start=max((self._idx or 0) - 2, 0),
@@ -463,8 +478,12 @@ class LatticePlanner:
         v0 = max(fs.s_d, 0.0)
         s_max = S.max(1)
         for why, s_stop in stops:
-            if why in ("red_light", "stop_sign") and s_stop - fs.s >= v0**2 / (2 * c.a_decel_max) - 0.5:
-                reject(s_max > s_stop + 0.5, f"runs_{why}")
+            # "can I still stop?" is measured to the LINE (s_stop + stop_gap), not to the stop point stop_gap before
+            # it: after the controller crept past the stop point at ~0.3 m/s, the old test said "can't stop", dropped
+            # the red light, and the car drove through on red (B1 v2, 11658, all seeds; D-038). Past the stop point
+            # but still able to stop before the line: no forward motion beyond where we are.
+            if why in ("red_light", "stop_sign") and s_stop + c.stop_gap - fs.s >= v0**2 / (2 * c.a_decel_max) - 0.5:
+                reject(s_max > max(s_stop + 0.5, fs.s + 0.25), f"runs_{why}")
         # 6. oncoming lanes only to get around a STOPPED obstacle in our lane (D-030 update)
         if not any(r == "obstacle" for r, _ in stops):
             reject(oncoming > c.oncoming_allowed_fraction, "oncoming")

@@ -9,3 +9,4 @@ data/
 *.engine
 *.pt
 .vscode/
+!tests/data/

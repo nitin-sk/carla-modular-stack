@@ -65,7 +65,84 @@ def curvature(xy: np.ndarray, s: np.ndarray, smooth_m: float = 5.0) -> np.ndarra
 def build_route(xy: np.ndarray, step: float = 1.0) -> Route:
     """Dense world-coordinate plan → uniformly resampled Route with curvature."""
     pts, s = resample_polyline(xy, step)
-    return Route(xy=pts, s=s, kappa=curvature(pts, s))
+    return Route(xy=pts, s=s, kappa=curvature(pts, s), raw_xy=np.asarray(xy, dtype=np.float64))
+
+
+# peak |σ''| of the quintic smoothstep σ(u) = 10u³ − 15u⁴ + 6u⁵ (at u = 1/2 ± 1/(2√3)): 10/√3
+_SIGMA_DD_MAX = 10.0 / np.sqrt(3.0)
+
+
+def lane_change_length(w: float, v: float, a_lat: float = 1.0, l_min: float = 10.0) -> float:
+    """Distance over which to spread a lateral shift of w metres driven at v m/s (D-036).
+
+    A quintic smoothstep d(s) = w σ(s/L) driven at speed v has lateral acceleration v² d''(s) ≤ v² |w| 5.77 / L²,
+    so L = v √(5.77 |w| / a_lat) caps it at a_lat. Example: w = 3.5 m, v = 8.33 m/s (30 km/h), a_lat = 1 m/s² →
+    L ≈ 37 m and peak path curvature 5.77·3.5/37² ≈ 0.015 1/m (the planner's limit is 0.25)."""
+    return max(l_min, v * float(np.sqrt(_SIGMA_DD_MAX * abs(w) / a_lat)))
+
+
+def smooth_lane_changes(xy: np.ndarray, v: float, a_lat: float = 1.0, l_min: float = 10.0,
+                        jump_min: float = 1.5) -> tuple[np.ndarray, list[dict]]:
+    """Replace GlobalRoutePlanner's lane-change JUMPS with smooth quintic shifts (D-036).
+
+    Why: the evaluator's dense plan (1 m hops) encodes a lane change as ONE step of ~3.5 m sideways (26023: 5.3 m at
+    −41°). As a Frenet reference that's a ~40° kink, so every lattice candidate, including d = 0, fails the
+    curvature check and the car stops for good before it (B1 v2: 26023, 36792).
+    Detection: with 1 m hops a genuine road step can't move > jump_min sideways, so a step whose component normal to
+    the previous heading exceeds it is a lane change. Each jump k (shift w_k at arc s_k) is spread over
+    L_k = lane_change_length(w_k, v) centred on s_k (clipped to start at s = 0): points before the jump move
+    towards the new lane by σ w, points after it move back by (1 − σ) w, along their local normals, so outside the
+    window the path is exactly the original lane geometry. Consecutive changes (36792: two in 5 m) superpose.
+    Returns (new dense xy, [{"s", "w", "L"} per jump]). Assumes lanes are locally parallel within each window.
+    """
+    xy = np.asarray(xy, dtype=np.float64)
+    keep = np.concatenate([[True], np.hypot(*np.diff(xy, axis=0).T) > 0.05])  # GRP emits duplicate points
+    xy = xy[keep]
+    if len(xy) < 3:
+        return xy, []
+    seg = np.diff(xy, axis=0)
+    hseg = np.arctan2(seg[:, 1], seg[:, 0])
+    jumps, s_pt, href = [], np.zeros(len(xy)), hseg[0]
+    h_good = hseg.copy()
+    for i, (dx, dy) in enumerate(seg):
+        t, n = np.array([np.cos(href), np.sin(href)]), np.array([-np.sin(href), np.cos(href)])
+        lat, along = dx * n[0] + dy * n[1], dx * t[0] + dy * t[1]
+        if abs(lat) > jump_min:
+            jumps.append((i, float(lat)))
+            h_good[i] = href  # the jump's own direction is not the road's
+            s_pt[i + 1] = s_pt[i] + max(along, 0.0)
+        else:
+            href = hseg[i]
+            s_pt[i + 1] = s_pt[i] + np.hypot(dx, dy)
+    if not jumps:
+        return xy, []
+    # per-point heading from the adjacent non-jump segments → left-of-path normal (same convention as above)
+    h_pt = np.concatenate([[h_good[0]], h_good])
+    nrm = np.stack([-np.sin(h_pt), np.cos(h_pt)], axis=1)
+    # consecutive changes closer than one manoeuvre (36792: two left changes 1.7 m apart) share ONE window sized
+    # for their total shift, so lateral acceleration stays at a_lat (separate windows would superpose to 2 a_lat)
+    centres = [0.5 * (s_pt[i] + s_pt[i + 1]) for i, _ in jumps]
+    groups: list[list[int]] = [[0]]
+    for k in range(1, len(jumps)):
+        prev = groups[-1]
+        w_tot = sum(jumps[j][1] for j in prev) + jumps[k][1]
+        if centres[k] - centres[prev[0]] < lane_change_length(w_tot, v, a_lat, l_min) / 2:
+            prev.append(k)
+        else:
+            groups.append([k])
+    out, info = xy.copy(), []
+    for g in groups:
+        L = lane_change_length(sum(jumps[k][1] for k in g), v, a_lat, l_min)
+        sk = float(np.mean([centres[k] for k in g]))
+        s0 = max(sk - L / 2, 0.0)
+        for k in g:
+            i, w = jumps[k]
+            u = np.clip((s_pt - s0) / L, 0.0, 1.0)
+            sig = u ** 3 * (10 - 15 * u + 6 * u ** 2)
+            shift = np.where(np.arange(len(xy)) <= i, sig * w, -(1.0 - sig) * w)
+            out += shift[:, None] * nrm
+            info.append({"s": float(centres[k]), "w": w, "L": float(L), "group_s": sk})
+    return out, info
 
 
 @dataclass

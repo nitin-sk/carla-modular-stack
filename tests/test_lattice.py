@@ -84,6 +84,19 @@ def test_does_not_slam_on_the_brakes_for_a_red_line_it_cannot_stop_for():
     assert tr.info["n_feasible"] > 0
 
 
+@pytest.mark.parametrize("bumper_gap, v", [(0.1, 0.3), (0.1, 0.0), (0.6, 0.9)])
+def test_does_not_go_through_a_red_light_after_creeping_past_the_stop_point(bumper_gap, v):
+    # B1 v2 route 11658, all 3 seeds: the controller rolled the car ~0.9 m past the stop point (stop_gap = 1 m before
+    # the line), so the bumper was ~0.1 m BEFORE the line, slow enough to stop. The old "can I still stop?" test was
+    # measured to the stop point, said no, dropped the red light, and the car drove through on red (D-038).
+    cfg = LatticeConfig()
+    line = 45.0
+    x = line - bumper_gap - cfg.ego_half_length
+    _, tr = plan(ego_at(x, v), tl_line_x=line)
+    assert tr.info["chosen_kind"] not in ("keep", "follow")
+    assert float(np.max(tr.info["s_plan"])) + cfg.ego_half_length <= line + 1e-6  # never past the line
+
+
 def test_yields_to_a_crossing_pedestrian():
     # walker 20 m ahead, 4 m to the right, crossing leftwards at 1.5 m/s: in our lane in ~2.7 s, when a car at
     # 8 m/s would be there (20 m / 8 m/s = 2.5 s)

@@ -36,6 +36,9 @@ class Route:
     xy: np.ndarray  # (N, 2) float64 [m]
     s: np.ndarray  # (N,) arc length from the start [m], strictly increasing
     kappa: np.ndarray  # (N,) signed curvature [1/m], positive = turning right (CARLA frame)
+    # the dense plan as received, before resampling: lane changes are still visible there as one ~3.5 m sideways
+    # step (GlobalRoutePlanner), which resampling would smear into a diagonal (D-036)
+    raw_xy: np.ndarray | None = None
 
     @property
     def length(self) -> float:

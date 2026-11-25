@@ -4,7 +4,7 @@ Channels (docs/concepts/bev.md, D-024/D-026), ego-centred grid from bev.rasteriz
   0 drivable     driving lanes + junction interiors                    (map_layer, static, tiled)
   1 lane_lines   lane boundaries outside junctions                     (map_layer)
   2 route        the global route as a 1 m wide band                   (from the dense route the agent holds)
-  3 vehicles     other vehicles (not bicycles), leaderboard parked cars (D-034), static props (oriented boxes)
+  3 vehicles     other vehicles (not bicycles), leaderboard parked cars (D-034), static props (oriented boxes; drive-over debris excluded, D-037)
   4 pedestrians  walkers + bicycles (min 1 m × 1 m footprint so they never fall between cell centres)
   5 tl_stop      stop lines of RED or YELLOW traffic lights affecting a lane
   6 stop_sign    stop lines of stop signs (the planner owns the stop-then-go memory)
@@ -28,7 +28,7 @@ from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 
 from bev.channels import CHANNELS
 from bev.map_layer import MapLayer, build_segments
-from bev.parked import parked_half_dims
+from bev.parked import is_drive_over, parked_half_dims
 from bev.prediction import PredictionConfig, lane_paths
 from bev.rasterize import GridSpec, box_corners, draw_polylines, fill_convex, world_to_grid
 from core.types import BEV, EgoState, Route, SensorFrame, Track
@@ -95,7 +95,7 @@ class OracleBEV:
         actors = world.get_actors()
         for a in [*actors.filter("vehicle.*"), *actors.filter("walker.*"), *actors.filter("static.prop.*")]:
             tid = a.type_id
-            if a.id == hero.id:
+            if a.id == hero.id or is_drive_over(tid):  # flat debris decals are driven over (D-037)
                 continue
             tr = a.get_transform()
             loc = tr.location

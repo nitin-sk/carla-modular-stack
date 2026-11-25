@@ -76,6 +76,12 @@ def read_seed_semantics(seed_dir: Path) -> dict[str, str]:
     return out
 
 
+def read_route_files(run_dir: Path) -> list[str]:
+    """Route XML(s) the evaluator ran, from provenance.txt (tag every number with its route file, D-019)."""
+    text = "".join(p.read_text() for p in sorted(run_dir.rglob("provenance.txt")))
+    return sorted({Path(m.strip()).name for m in re.findall(r"^routes: (.*)$", text, flags=re.MULTILINE)})
+
+
 def aggregate(run_dir: Path) -> dict:
     seed_dirs = sorted((p for p in run_dir.glob("seed*") if (p / "analysis.json").exists()),
                        key=lambda p: int(re.sub(r"\D", "", p.name) or 0))
@@ -91,7 +97,7 @@ def aggregate(run_dir: Path) -> dict:
     priv = list(priv) if priv is not None else None
 
     out: dict = {"run": run_name, "privileged": priv, "privileged_label": privileged_label(priv),
-                 "seeds": list(analyses), "seed_semantics": {k: read_seed_semantics(run_dir / k) for k in analyses},
+                 "seeds": list(analyses), "route_files": read_route_files(run_dir), "seed_semantics": {k: read_seed_semantics(run_dir / k) for k in analyses},
                  "subsets": {}}
     for sub in SUBSETS:
         per = {k: a["subsets"][sub] for k, a in analyses.items()}
@@ -128,6 +134,8 @@ def to_markdown(agg: dict) -> str:
     subs = agg["subsets"]
     lines = [f'Run: **{agg["run"] or "unknown"}**, seeds: {", ".join(agg["seeds"])}  ',
              agg["privileged_label"] + "  ",
+             "Route file: " + (", ".join(f"`{f}`" for f in agg.get("route_files") or []) or "unknown")
+             + (" **(MIXED: not comparable)**" if len(agg.get("route_files") or []) > 1 else "") + "  ",
              "Seed semantics: " + "; ".join(f"{s}: " + ", ".join(f"{k}={v}" for k, v in sorted(d.items()))
                                             for s, d in agg["seed_semantics"].items())]
     header = ["| Metric | " + " | ".join(f'{s.capitalize()} ({subs[s]["n_routes"]})' for s in SUBSETS) + " |",
