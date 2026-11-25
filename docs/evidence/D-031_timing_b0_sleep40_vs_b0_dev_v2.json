@@ -1,0 +1,584 @@
+{
+ "timing": {
+  "large": {
+   "n": 39,
+   "mean_abs": 0.0,
+   "changed": 0,
+   "max_abs": 0.0
+  },
+  "small": {
+   "n": 21,
+   "mean_abs": 0.5119664761904762,
+   "changed": 1,
+   "max_abs": 10.751296
+  }
+ },
+ "seed_noise": {
+  "large": {
+   "n": 39,
+   "mean_abs": 8.976410256410256,
+   "changed": 12,
+   "max_abs": 40.0
+  },
+  "small": {
+   "n": 21,
+   "mean_abs": 4.761904761904762,
+   "changed": 2,
+   "max_abs": 50.0
+  }
+ },
+ "per_route": [
+  {
+   "seed": "seed0",
+   "route": "6673",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "10791",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 36.0,
+   "delayed_ds": 36.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "11658",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 42.0,
+   "delayed_ds": 42.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "18868",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 22.8345,
+   "delayed_ds": 22.8345,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "22983",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 36.0,
+   "delayed_ds": 36.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "23469",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "25613",
+   "town": "Town11",
+   "map": "large",
+   "ref_ds": 60.0,
+   "delayed_ds": 60.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "26370",
+   "town": "Town15",
+   "map": "large",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "26828",
+   "town": "Town15",
+   "map": "large",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "26872",
+   "town": "Town11",
+   "map": "large",
+   "ref_ds": 60.0,
+   "delayed_ds": 60.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "34183",
+   "town": "Town13",
+   "map": "large",
+   "ref_ds": 42.0,
+   "delayed_ds": 42.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "34436",
+   "town": "Town13",
+   "map": "large",
+   "ref_ds": 42.0,
+   "delayed_ds": 42.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "36792",
+   "town": "Town13",
+   "map": "large",
+   "ref_ds": 60.0,
+   "delayed_ds": 60.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "6673",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "10791",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 12.96,
+   "delayed_ds": 12.96,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "11658",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 42.0,
+   "delayed_ds": 42.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "18868",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 22.8345,
+   "delayed_ds": 22.8345,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "22983",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 36.0,
+   "delayed_ds": 36.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "23469",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "25613",
+   "town": "Town11",
+   "map": "large",
+   "ref_ds": 60.0,
+   "delayed_ds": 60.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "26370",
+   "town": "Town15",
+   "map": "large",
+   "ref_ds": 60.0,
+   "delayed_ds": 60.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "26828",
+   "town": "Town15",
+   "map": "large",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "26872",
+   "town": "Town11",
+   "map": "large",
+   "ref_ds": 60.0,
+   "delayed_ds": 60.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "34183",
+   "town": "Town13",
+   "map": "large",
+   "ref_ds": 42.0,
+   "delayed_ds": 42.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "34436",
+   "town": "Town13",
+   "map": "large",
+   "ref_ds": 42.0,
+   "delayed_ds": 42.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "36792",
+   "town": "Town13",
+   "map": "large",
+   "ref_ds": 36.0,
+   "delayed_ds": 36.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "6673",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "10791",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 36.0,
+   "delayed_ds": 36.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "11658",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 42.0,
+   "delayed_ds": 42.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "18868",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 22.8345,
+   "delayed_ds": 22.8345,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "22983",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 60.0,
+   "delayed_ds": 60.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "23469",
+   "town": "Town12",
+   "map": "large",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "25613",
+   "town": "Town11",
+   "map": "large",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "26370",
+   "town": "Town15",
+   "map": "large",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "26828",
+   "town": "Town15",
+   "map": "large",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "26872",
+   "town": "Town11",
+   "map": "large",
+   "ref_ds": 36.0,
+   "delayed_ds": 36.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "34183",
+   "town": "Town13",
+   "map": "large",
+   "ref_ds": 42.0,
+   "delayed_ds": 42.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "34436",
+   "town": "Town13",
+   "map": "large",
+   "ref_ds": 42.0,
+   "delayed_ds": 42.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "36792",
+   "town": "Town13",
+   "map": "large",
+   "ref_ds": 36.0,
+   "delayed_ds": 36.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "334",
+   "town": "Town07",
+   "map": "small",
+   "ref_ds": 42.0,
+   "delayed_ds": 42.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "24519",
+   "town": "Town05",
+   "map": "small",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "24906",
+   "town": "Town03",
+   "map": "small",
+   "ref_ds": 20.91,
+   "delayed_ds": 20.91,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "25134",
+   "town": "Town10HD",
+   "map": "small",
+   "ref_ds": 21.6,
+   "delayed_ds": 21.6,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "25538",
+   "town": "Town04",
+   "map": "small",
+   "ref_ds": 70.0,
+   "delayed_ds": 70.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "25727",
+   "town": "Town04",
+   "map": "small",
+   "ref_ds": 29.988,
+   "delayed_ds": 29.988,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed0",
+   "route": "26023",
+   "town": "Town06",
+   "map": "small",
+   "ref_ds": 60.0,
+   "delayed_ds": 60.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "334",
+   "town": "Town07",
+   "map": "small",
+   "ref_ds": 42.0,
+   "delayed_ds": 42.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "24519",
+   "town": "Town05",
+   "map": "small",
+   "ref_ds": 100.0,
+   "delayed_ds": 100.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "24906",
+   "town": "Town03",
+   "map": "small",
+   "ref_ds": 20.91,
+   "delayed_ds": 20.91,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "25134",
+   "town": "Town10HD",
+   "map": "small",
+   "ref_ds": 21.6,
+   "delayed_ds": 21.6,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "25538",
+   "town": "Town04",
+   "map": "small",
+   "ref_ds": 70.0,
+   "delayed_ds": 70.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "25727",
+   "town": "Town04",
+   "map": "small",
+   "ref_ds": 29.988,
+   "delayed_ds": 29.988,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed1",
+   "route": "26023",
+   "town": "Town06",
+   "map": "small",
+   "ref_ds": 60.0,
+   "delayed_ds": 60.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "334",
+   "town": "Town07",
+   "map": "small",
+   "ref_ds": 42.0,
+   "delayed_ds": 42.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "24519",
+   "town": "Town05",
+   "map": "small",
+   "ref_ds": 50.0,
+   "delayed_ds": 50.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "24906",
+   "town": "Town03",
+   "map": "small",
+   "ref_ds": 20.91,
+   "delayed_ds": 20.91,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "25134",
+   "town": "Town10HD",
+   "map": "small",
+   "ref_ds": 21.6,
+   "delayed_ds": 21.6,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "25538",
+   "town": "Town04",
+   "map": "small",
+   "ref_ds": 70.0,
+   "delayed_ds": 70.0,
+   "diff": 0.0
+  },
+  {
+   "seed": "seed2",
+   "route": "25727",
+   "town": "Town04",
+   "map": "small",
+   "ref_ds": 29.988,
+   "delayed_ds": 19.236704,
+   "diff": -10.751296
+  },
+  {
+   "seed": "seed2",
+   "route": "26023",
+   "town": "Town06",
+   "map": "small",
+   "ref_ds": 60.0,
+   "delayed_ds": 60.0,
+   "diff": 0.0
+  }
+ ],
+ "aggregate": {
+  "ref": {
+   "seed0": 57.26662500000001,
+   "seed1": 52.914625,
+   "seed2": 55.56662500000001
+  },
+  "delayed": {
+   "seed0": 57.26662500000001,
+   "seed1": 52.914625,
+   "seed2": 55.0290602
+  }
+ }
+}
