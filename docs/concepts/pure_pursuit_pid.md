@@ -99,6 +99,11 @@ CARLA-specific points:
 - **Throttle/brake asymmetry**: braking is much stronger than throttle. A small dead-band around 0
   stops the car flickering between the two.
 - dt is the **simulation** step (0.05 s), never wall-clock time.
+- **Anti-windup isn't enough at a commanded stop (we hit this, D-038/D-041).** Crawling towards a red light at
+  0.8 m/s with target 2 m/s for ~10 s fills the integral to its cap (+0.3). When the target drops to 0 at 0.9 m/s,
+  u = 0.25·(−0.9) + 0.3 = +0.075 → **throttle**, and the hold brake only engages below 0.3 m/s. In B1, 76 % of
+  "stop commanded while rolling" ticks had throttle on. Fix (B2 only, so B0/B1 stay frozen): when the target is
+  ~0, drop the positive integral and never throttle.
 
 ---
 
