@@ -66,6 +66,7 @@ class LatticeConfig:
     stop_gap: float = 1.0  # [m] stop the FRONT bumper this far before a stop line
     follow_gap: float = 4.0  # [m] bumper-to-bumper gap when stopping behind an obstacle
     lane_half_width: float = 1.75  # [m] corridor for "in my lane" tests
+    oncoming_allowed_fraction: float = 0.05  # share of path in oncoming lanes tolerated without a stopped obstacle
     stop_sign_served_speed: float = 0.3  # [m/s] a stop counts once we're this slow …
     stop_sign_served_dist: float = 4.0  # [m] … within this distance of the line
     # output
@@ -131,7 +132,8 @@ class LatticePlanner:
         objects = list(bev.objects) if bev is not None else []
         obj_frenet = self._objects_frenet(objects, ref)
         stops = self._stop_targets(bev, ego, fs, ref, objects, obj_frenet)
-        leads = self._lead_speeds(fs, objects, obj_frenet)
+        lane_leads = self._lane_leads(fs, objects, obj_frenet)  # [(lateral offset d, speed)] nearest per lane
+        leads = [v for d, v in lane_leads if abs(d - fs.d) < self.cfg.lane_half_width]  # our lane: follow targets
 
         cands = self._generate(fs, t, v_ref_grid, s_grid, stops, leads)
         self._cache: dict = {}
@@ -139,9 +141,11 @@ class LatticePlanner:
         # usefully go faster than it, so overtaking it earns nothing on the speed term. Without this, following a
         # 4 m/s lead under a 13.9 m/s limit cost 83 and pulling into the oncoming lane 59 (tests/test_lattice.py).
         # Stopped blockers (< 1 m/s) are obstacles, not leads, so the car still goes around them.
-        v_cost_grid = np.minimum(v_ref_grid, min(leads)) if leads else v_ref_grid
         for cand in cands:
-            self._evaluate(cand, fs, ref, bev, ego, objects, stops, s_grid, v_cost_grid)
+            caps = [v for d, v in lane_leads if abs(d - cand.d_target) < self.cfg.lane_half_width]
+            cap = min(caps) if caps else float("inf")
+            v_cost_grid = np.minimum(v_ref_grid, cap)
+            self._evaluate(cand, fs, ref, bev, ego, objects, stops, s_grid, v_cost_grid, v_ref_grid, cap)
         feas = [k for k in cands if k.feasible]
         if feas:
             best = min(feas, key=lambda k: k.cost)
@@ -227,15 +231,16 @@ class LatticePlanner:
             out.append(("obstacle", best))
         return out
 
-    def _lead_speeds(self, fs, objects, obj_frenet) -> list[float]:
-        c = self.cfg
-        best = None
+    def _lane_leads(self, fs, objects, obj_frenet) -> list[tuple[float, float]]:
+        """Moving objects ahead (≤ 60 m, ≥ 1 m/s along the route), as (d, ṡ). Used per candidate: a candidate's
+        speed reference is capped only by leads in ITS target lane (|d_lead − d_target| < half a lane)."""
+        out = []
         for o, fo in zip(objects, obj_frenet):
             if fo is None or fo.s <= fs.s or fo.s - fs.s > 60.0 or o.kind == "static":
                 continue
-            if abs(fo.d - fs.d) < c.lane_half_width and fo.s_d >= 1.0 and (best is None or fo.s < best[0]):
-                best = (fo.s, fo.s_d)
-        return [best[1]] if best else []
+            if fo.s_d >= 1.0 and abs(fo.d) < 8.0:
+                out.append((fo.d, fo.s_d))
+        return out
 
     # ---- candidates --------------------------------------------------------------------------------------------
     def _generate(self, fs, t, v_ref_grid, s_grid, stops, leads) -> list[Candidate]:
@@ -312,7 +317,8 @@ class LatticePlanner:
         k.d_t = np.where(t > T_lat, k.d_target, k.d.x(tl)) if T_lat > 0 else np.full_like(t, k.d_target)
 
     # ---- evaluation --------------------------------------------------------------------------------------------
-    def _evaluate(self, k: Candidate, fs, ref, bev, ego, objects, stops, s_grid, v_ref_grid) -> None:
+    def _evaluate(self, k: Candidate, fs, ref, bev, ego, objects, stops, s_grid, v_ref_grid, v_des_grid,
+                  lane_cap: float = float("inf")) -> None:
         c = self.cfg
         self._sample(k, fs)
         k.xy = ref.to_cartesian(k.s_t, k.d_t)
@@ -355,10 +361,16 @@ class LatticePlanner:
             hit, prox = _collision(k, objects, c, ego, fs)
             if hit:
                 return self._reject(k, "collision")
-        # 6. cost
-        v_ref_t = np.interp(k.s_t, s_grid, v_ref_grid)
+        # 6. oncoming lanes only to get around a STOPPED obstacle in our lane (D-030 update); otherwise the progress
+        #    term would pull the car into oncoming traffic to pass slow-moving vehicles
         oncoming = _oncoming_fraction(bev, ego, k.xy)
-        k.cost, k.terms = candidate_cost(k, v_ref_t, prox, self._prev_d_target, fs.d, c.weights, c.dt, oncoming)
+        if oncoming > c.oncoming_allowed_fraction and not any(r == "obstacle" for r, _ in stops):
+            return self._reject(k, "oncoming")
+        # 7. cost
+        v_ref_t = np.interp(k.s_t, s_grid, v_ref_grid)
+        v_des_t = np.interp(k.s_t, s_grid, v_des_grid)
+        k.cost, k.terms = candidate_cost(k, v_ref_t, prox, self._prev_d_target, fs.d, c.weights, c.dt, oncoming, v_des_t,
+                                         lane_cap)
 
     @staticmethod
     def _reject(k: Candidate, reason: str) -> None:

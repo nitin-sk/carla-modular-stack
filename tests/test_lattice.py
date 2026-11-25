@@ -38,8 +38,8 @@ def make_bev(ego: EgoState, two_lanes=True, tl_line_x=None, stop_sign_x=None, ob
     return BEV(grid=grid, resolution=SPEC.res, channels=CHANNELS, objects=list(objects))
 
 
-def ego_at(x, v, y=0.0):
-    return EgoState(x=x, y=y, yaw=0.0, speed=v, t=0.0, speed_limit=50 / 3.6)
+def ego_at(x, v, y=0.0, limit_kmh=50.0):
+    return EgoState(x=x, y=y, yaw=0.0, speed=v, t=0.0, speed_limit=limit_kmh / 3.6)
 
 
 def plan(ego, **kw):
@@ -130,3 +130,16 @@ def test_two_way_road_follows_a_slow_car_instead_of_pulling_into_oncoming_traffi
     _, tr = plan(ego_at(20.0, 6.0), objects=[lead], left_oncoming=True)
     assert abs(tr.info["chosen_d"]) < 1.0
     assert tr.info["chosen_terms"]["oncoming"] == 0.0
+
+
+def test_multi_lane_road_changes_into_a_free_same_direction_lane_to_pass_slow_traffic():
+    lead = Track(id=1, x=45.0, y=0.0, vx=4.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
+    _, tr = plan(ego_at(20.0, 6.0), objects=[lead], left_oncoming=False)
+    assert tr.info["chosen_d"] == pytest.approx(-3.5)
+    assert tr.info["chosen_terms"]["oncoming"] == 0.0
+
+
+def test_urban_road_stays_behind_moderately_slower_traffic_instead_of_weaving():
+    lead = Track(id=1, x=45.0, y=0.0, vx=6.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
+    _, tr = plan(ego_at(20.0, 6.0, limit_kmh=30.0), objects=[lead], left_oncoming=False)
+    assert abs(tr.info["chosen_d"]) < 1.0

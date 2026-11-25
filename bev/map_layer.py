@@ -91,6 +91,7 @@ TILE_PX = round(TILE_M / TILE_RES)  # 512
 # lane-heading tile codes: 0 = no lane, 1..254 = travel direction quantised to 360/253 ≈ 1.4°, 255 = junction
 # (no "oncoming" side inside a junction)
 HEAD_JUNCTION = 255
+HEADING_WARP_FLAGS = cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP  # never interpolate codes (see render)
 
 
 def heading_code(yaw: float) -> int:
@@ -156,7 +157,10 @@ class MapLayer:
         flags = cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP
         cd = cv2.warpAffine(mos_d, M, size, flags=flags, borderValue=0)
         cl = cv2.warpAffine(mos_l, M, size, flags=flags, borderValue=0)
-        ch = cv2.warpAffine(mos_h, M, size, flags=flags, borderValue=0)
+        # Heading CODES must never be interpolated: blending code 1 (≈0°) with 254 (≈359°) gives ≈127 (180°) and
+        # would mark the ego's own lane as oncoming; blending with 0 (no lane) or 255 (junction) is just as wrong.
+        # Its own explicit nearest-neighbour flag, so a change to the other layers can't leak into it.
+        ch = cv2.warpAffine(mos_h, M, size, flags=HEADING_WARP_FLAGS, borderValue=0)
         # same direction ⇔ cos(lane yaw − ego yaw) > 0, decided per sub-pixel via a 256-entry lookup table
         lut = np.zeros(256, np.uint8)
         codes = np.arange(1, 255)
