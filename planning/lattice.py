@@ -166,6 +166,9 @@ class LatticePlanner:
             dt_since = ego.t - self._prev_plan[0]
             if abs(float(np.interp(dt_since, tp, vp)) - max(ego.speed, 0.0)) < 1.5:
                 a0 = float(np.interp(dt_since, tp, ap))
+        # D-040: an emergency plan carries −a_emergency, beyond what normal candidates may use; starting from it
+        # rejected every normal candidate for `accel` and re-chose emergency until ~4 m/s (b1_dev_v3, 26023 seed 2)
+        a0 = min(max(a0, -c.a_decel_max), c.a_accel_max)
         # nearly stopped: a carried-over braking acceleration would make every new plan start by reversing
         # (B1 smoke 3, route 10791: all candidates rejected as "reverse" after stopping)
         a0 = max(a0, -max(ego.speed, 0.0) / 0.5)
