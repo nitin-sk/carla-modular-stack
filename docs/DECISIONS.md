@@ -382,3 +382,24 @@ Dev DS per seed: 57.27 / 52.91 / 55.03 vs 57.27 / 52.91 / 55.57 (mean −0.18 DS
 **How we'll know it was right:** 10791 drives past the parked cars in the smoke test without a collision; no `static.prop.mesh` collisions in b1_dev_v2.
 **Smoke 6 (seed 2):** 10791 **100.0** (RC 100, 0 collisions; was 31.7 in smoke 5 and 53.9 in all 4 reruns).
 **Interview soundbite:** "My planner refused to drive down a street that the baseline drove down every time. The oracle was wrong, not the planner: CARLA reports parked-car meshes with their axes swapped, so my ground truth had every parked car standing sideways in the lane. I measured the real sizes by spawning the same models as vehicles and used the baseline's no-contact passes as a sanity bound."
+
+## D-035: B1 frozen as `b1_dev_v2` (Phase 2)
+**Context:** the time-boxed B1 round (10791 regression, lane prediction, 18868 diagnosis, latency, min-speed accounting) is over; Nitin set B1 to be frozen after the `b1_dev_v2` run and the per-route comparison.
+**Decision:** B1 = `results/b1_dev_v2` (code 3651973; driving code as of c9eadf3; configs/b1.yaml; dev20, seeds 0–2). No further B1 tuning. Comparison: `docs/evidence/B1_freeze_compare_b0v2_b1v0_b1v2.md` (`eval/compare_runs.py`, min-speed events included).
+**Measured (dev20, 3 seeds, PRIVILEGED, bench2drive220 route file):**
+| Run | DS (official) | DS_lb2 (non-official) | SR % | RC % |
+|---|---|---|---|---|
+| B0 `b0_dev_v2` | 55.25 ± 2.19 | 42.49 ± 1.53 | (see its summary.md) | 91.0 |
+| B1 v0 `b1_dev` | 40.82 ± 1.29 | 10.40 ± 0.34 | | 43.5 |
+| B1 v2 `b1_dev_v2` | 54.79 ± 2.09 | 14.39 ± 1.07 | 30.0 ± 5.0 | 59.2 |
+- v0 → v2 big gains: 26370 6.6 → 86.7, 26828 17.5 → 100, 25134 54.8 → 88.1, 34436 0 → 29.6, 11658 2.8 → 32.5, 334 13.5 → 39.1. Drops: 10791 52.9 → 47.2 (seed 2 blocked: 36), 26872 39.3 → 33.2.
+- Statuses v2: 23 completed, 32 TickRuntime (stalled until the route timeout), 5 Agent-got-blocked. Infractions over 60 route-runs: 3 vehicle collisions (v0: 3), 0 with a `static.prop.mesh` parked car (D-034 check; collision records do name the actor type), 3 red lights (v0: 0), 2 outside-route-lanes, 3 yield-to-emergency.
+- In-sim latency (video off): stack p95 62.7 ms over all ticks, so the < 50 ms target was **not** met; covered by D-031's 65 ms rerun (0/60 route-runs changed). Planner track error (moving) p95 0.12 m; near static props (< 6 m, n = 1353) p95 0.07 m, inside margin_static 0.2 m.
+**Why B1 still loses to B0 on completion:** B1 mostly stalls rather than crashes (RC 59 vs 91 %), and official DS doesn't charge for that (the min-speed penalty is unused); DS_lb2 does. Stall causes, from tick + candidate logs (seed 0):
+1. **Reference-line curvature artefact (planner bug, 26023, 36792; B0 60 / 44 → B1 14 / 7):** from route_s ≈ 15 m every driving candidate (incl. d = 0) is rejected for `curvature` (> κ_max 0.25 1/m); only emergency stops survive, so the car parks for 3 900 ticks. B0 drives the same stretch with |κ| ≤ 0.005 1/m, so the road is straight: the kink is in our Frenet reference (dense route), not the road. Same stall position in v0 (pre-existing). Not localised yet (route geometry isn't logged; needs CARLA).
+2. **Flat debris treated as an obstacle (oracle bug, 23469 ControlLoss; B0 100 → B1 13):** the blocker is `static.prop.dirtdebris01` (scenario_runner control_loss.py), a drive-over decal; the oracle puts it in the obstacle set.
+3. **Gap acceptance in continuous traffic (334, 26872, 34183, 34436, 11658):** blockers are crossing/flow vehicles 30–65 m away (D-032 wording: reported, not tuned).
+4. **Static/accident blockage (18868, 24906, 25727):** 18868 circle clearance (D-028 update); 24906/25727 accident cars with no lateral offset between 0.5 and 3.5 m.
+**Trade-offs / risks:** B2 (MPC) changes only the controller, so B1 vs B2 stays a fair comparison with these defects in place; but 1 and 2 are bugs, not design limits, and they depress the B3 "upper bound".
+**Recommendation (Nitin's call):** fix 1 and 2 as a small, separately recorded bug-fix (B1.1, with its own run) before B2, or carry them into B2/B3 as-is.
+**Interview soundbite:** "Swapping route following for a lattice planner kept the official score flat but cut route completion from 91 to 59 %: the planner fails safe by stopping. Reading the candidate logs showed most of the stalls weren't traffic but two bugs: a kink in the reference line and flat road debris treated as a wall."

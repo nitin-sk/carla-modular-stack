@@ -21,3 +21,10 @@
 - **Numbers:** clean dev seed 11.1 min; CARLA restart 33.7 s; slowest load 41.8 s; revised seed plan ≈ 32.4 h nominal (26.9–40.1 h) incl. restarts, + ≤ 4.3 h crash allowance.
 - **Open:** b0_dev_v2 (B0 dev, 3 seeds under D-021/D-022) is to run as the reference before B1; the 10791 duplicate-collision record is to be investigated.
 - **Next:** Nitin's go-ahead → Phase 2 (oracle BEV, Frenet lattice, MPC).
+
+## 2026-11-25: Phase 2, B1 round 2 and freeze (D-028 update, D-031 rerun, D-032…D-035)
+- **Built:** lane-following prediction, batched + lazy lattice, static-prop margin, parked-car boxes (D-034), smoke_report, tick_logs (feasible = 2 handled).
+- **Ran:** b1_dev_v2 (3 seeds): DS 54.79 ± 2.09 (B0 55.25, B1 v0 40.82), RC 59.2 %; D-031 rerun at 65 ms: 0/60 changed.
+- **Learned:** 10791's regression was a parked-car bbox bug, not the circles; official DS hides stalls (min-speed penalty unused), DS_lb2 shows them; stack p95 62.7 ms in sim (target 50 not met).
+- **Open:** reference-line curvature artefact (26023/36792), dirtdebris as obstacle (23469), gap acceptance, 18868 box checks; fix as B1.1 or carry into B2/B3?
+- **Next:** Nitin's decision on B1.1, then B2 (MPC).
