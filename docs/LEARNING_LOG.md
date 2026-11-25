@@ -28,3 +28,10 @@
 - **Learned:** 10791's regression was a parked-car bbox bug, not the circles; official DS hides stalls (min-speed penalty unused), DS_lb2 shows them; stack p95 62.7 ms in sim (target 50 not met).
 - **Open:** reference-line curvature artefact (26023/36792), dirtdebris as obstacle (23469), gap acceptance, 18868 box checks; fix as B1.1 or carry into B2/B3?
 - **Next:** Nitin's decision on B1.1, then B2 (MPC).
+
+## 2026-11-25 (2): Phase 2, B1.1 round and freeze (D-036 update, D-037, D-038 update, D-039)
+- **Built:** lane-change smoothing in the reference (D-036) with a physical rear-object filter; drive-over debris exclusion (D-037); red-light rule to the line (D-038); `compare_tl_stop_lines.py`; route-file tagging in aggregates/comparisons; 176 tests.
+- **Ran:** smoke 7/8; b1_dev_v3 (3 seeds): DS 65.19 ± 0.60 (B0 55.25, B1 v2 54.79), RC 71.5 %, SR 36.7 %; only the 5 targeted routes changed.
+- **Learned:** GlobalRoutePlanner encodes lane changes as one 3.5 m hop; moving a manoeuvre into the reference breaks any rule that judges "lane keeping" from d; the evaluator's red-light line can be 3 m past `get_stop_waypoints()`, and it fires on the tail while red, so where you wait matters; carrying acceleration across replans can latch emergency braking.
+- **Open:** emergency latch (fix before B2 or carry?), gap acceptance, waiting position at junction mouths, adjacent-lane merges, PID creep; 50 ms target missed (p95 62.8 ms, accepted per D-031).
+- **Next:** Nitin's go-ahead for B2 (MPC).
