@@ -182,3 +182,40 @@ def test_steers_around_a_blocker_from_standstill_with_the_stopping_gap():
     blocker = Track(id=1, x=20.0 + 2.45 + 7.0 + 2.3, y=0.0, vx=0.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
     _, tr = plan(ego_at(20.0, 0.0), objects=[blocker])
     assert tr.info["chosen_d"] == pytest.approx(-3.5)
+
+
+def test_crawling_on_a_kinked_polyline_route_is_not_rejected_for_curvature():
+    """Gentle R = 60 m bend given as 1 m segments (heading kinks at vertices), car crawling at 0.3 m/s. Before the fix
+    curvature was Δheading / (cm-sized step) per time sample, which rejected every candidate (B1 smoke, route 24519)."""
+    a = np.linspace(0, 1.2, 73)
+    route = build_route(np.stack([60 * np.sin(a), 60 - 60 * np.cos(a)], axis=1), step=1.0)
+    x, y = 60 * np.sin(0.3), 60 - 60 * np.cos(0.3)
+    ego = EgoState(x=x, y=y, yaw=0.3, speed=0.3, t=0.0, speed_limit=30 / 3.6)
+    grid = np.zeros((len(CHANNELS), SPEC.height, SPEC.width), np.float32)
+    grid[CHANNELS.index("drivable")] = 1.0
+    grid[CHANNELS.index("same_direction")] = 1.0
+    p = LatticePlanner(LatticeConfig())
+    tr = p.plan(BEV(grid=grid, resolution=SPEC.res, channels=CHANNELS), ego, route)
+    assert tr.info["chosen_kind"] != "emergency" and tr.info["reject_counts"].get("curvature", 0) < tr.info["n_candidates"] / 2
+
+
+def _side_road_case(connects: bool):
+    ego = ego_at(20.0, 8.0)
+    bev = make_bev(ego)
+    poly = np.array([[40.0, -30.0], [44.0, -30.0], [44.0, -5.25 if connects else -12.0], [40.0, -5.25 if connects else -12.0]])
+    fill_convex(bev.grid[CHANNELS.index("drivable")], [world_to_grid(poly, ego.x, ego.y, ego.yaw, SPEC)])
+    # a car on the side road heading towards our road at 10 m/s: straight-line, it reaches our lane in ≈ 2.2 s
+    car = Track(id=5, x=42.0, y=-25.0, vx=0.0, vy=10.0, length=4.6, width=2.0, kind="vehicle", yaw=math.pi / 2)
+    bev.objects = [car]
+    p = LatticePlanner(LatticeConfig())
+    return p.plan(bev, ego, ROUTE)
+
+
+def test_prediction_stops_where_the_road_ends():
+    tr = _side_road_case(connects=False)
+    assert tr.info["reject_counts"].get("collision", 0) == 0  # held at the dead end, 7 m short of our road
+
+
+def test_prediction_still_crosses_when_the_roads_connect():
+    tr = _side_road_case(connects=True)
+    assert tr.info["reject_counts"].get("collision", 0) > 0

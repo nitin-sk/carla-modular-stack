@@ -205,6 +205,7 @@ class ModularAgent(AutonomousAgent):
                 "chosen_cost": traj.info.get("chosen_cost", 0.0), "fallback": int(traj.info.get("fallback", False)),
                 "rejects": json.dumps(traj.info.get("reject_counts", {}), separators=(",", ":")),
                 "stops": json.dumps(traj.info.get("stops", []), separators=(",", ":")),
+                "blockers": json.dumps(traj.info.get("blockers", []), separators=(",", ":")),
             })
         self._n += 1
         return carla.VehicleControl(steer=ctrl.steer, throttle=ctrl.throttle, brake=ctrl.brake)

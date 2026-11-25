@@ -142,6 +142,9 @@ class LatticePlanner:
             dt_since = ego.t - self._prev_plan[0]
             if abs(float(np.interp(dt_since, tp, vp)) - max(ego.speed, 0.0)) < 1.5:
                 a0 = float(np.interp(dt_since, tp, ap))
+        # nearly stopped: a carried-over braking acceleration would make every new plan start by reversing
+        # (B1 smoke 3, route 10791: all candidates rejected as "reverse" after stopping)
+        a0 = max(a0, -max(ego.speed, 0.0) / 0.5)
         fs = FrenetState(fs.s, fs.s_d, a0, fs.d, fs.d_d, 0.0)
         t = np.arange(0.0, c.horizon + 1e-9, c.dt)
         v_cap = self._v_cap(ego)
@@ -162,6 +165,7 @@ class LatticePlanner:
         # usefully go faster than it, so overtaking it earns nothing on the speed term. Without this, following a
         # 4 m/s lead under a 13.9 m/s limit cost 83 and pulling into the oncoming lane 59 (tests/test_lattice.py).
         # Stopped blockers (< 1 m/s) are obstacles, not leads, so the car still goes around them.
+        self._obj_tmax = _prediction_cutoffs(objects, bev, ego, t[-1] + c.time_buffer_vehicle)
         for cand in cands:
             caps = [v for d, v in lane_leads if abs(d - cand.d_target) < self.cfg.lane_half_width]
             cap = min(caps) if caps else float("inf")
@@ -185,6 +189,10 @@ class LatticePlanner:
             "chosen_d": best.d_target, "chosen_cost": best.cost, "chosen_terms": best.terms,
             "stops": [(r, round(s - fs.s, 1)) for r, s in stops],
             "reject_counts": _count(k.reason for k in cands if not k.feasible),
+            # which objects block candidates (id, kind, distance m, speed m/s, conflict time s): most frequent first
+            "blockers": [list(b) + [n] for b, n in sorted(_count(getattr(k, "blocker", None) for k in cands
+                                                                  if k.reason == "collision").items(),
+                                                           key=lambda x: -x[1])[:3]],
             "candidates": [{"kind": "feasible" if k.feasible else "rejected", "xy": k.xy} for k in cands
                            if k is not best and k.xy is not None][:60],
         })
@@ -388,17 +396,22 @@ class LatticePlanner:
         if k.kind != "emergency" and (np.any(k.sdd_t > c.a_accel_max + 1e-6) or np.any(k.sdd_t < -c.a_decel_max - 1e-6)):
             return self._reject(k, "accel")
         k.xy = ref.to_cartesian(k.s_t, k.d_t)
-        # 2. curvature / lateral acceleration (from the Cartesian samples; only where the car moves)
+        # 2. curvature / lateral acceleration, measured over ≥ 1 m of PATH (not per time sample): the route is a
+        #    1 m polyline with small heading kinks at its vertices; at crawling speed consecutive samples are cm apart,
+        #    so kink / tiny ds gave fake curvature far above the limit and rejected every candidate (B1 smoke, 24519)
         seg = np.diff(k.xy, axis=0)
         ds = np.hypot(seg[:, 0], seg[:, 1])
         heading = np.unwrap(np.arctan2(seg[:, 1], seg[:, 0]))
-        moving = ds[:-1] > 0.05
-        if moving.any():
-            kappa = np.abs(np.diff(heading)) / np.maximum(ds[:-1], 1e-6)
-            if np.any(kappa[moving] > c.kappa_max):
+        arc = np.r_[0.0, np.cumsum(ds)]
+        if arc[-1] > 2.0:
+            sa = np.arange(0.0, arc[-1], 1.0)
+            px, py = np.interp(sa, arc, k.xy[:, 0]), np.interp(sa, arc, k.xy[:, 1])
+            h = np.unwrap(np.arctan2(np.diff(py), np.diff(px)))
+            kappa = np.abs(np.diff(h)) / 1.0  # [1/m] over 1 m chords
+            if kappa.size and np.any(kappa > c.kappa_max):
                 return self._reject(k, "curvature")
-            v_mid = k.sd_t[1:-1]
-            if np.any((v_mid**2 * kappa)[moving] > c.a_lat_hard):
+            v_at = np.interp(sa[1:-1], arc, k.sd_t)
+            if kappa.size and np.any(v_at**2 * kappa > c.a_lat_hard):
                 return self._reject(k, "lat_accel")
         # 3. drivable footprint (centre + both sides), inside the grid only
         if bev is not None and "drivable" in bev.channels:
@@ -419,7 +432,7 @@ class LatticePlanner:
         # 5. collisions with constant-velocity predictions
         prox = 0.0
         if objects:
-            hit, prox = _collision(k, objects, c, ego, fs)
+            hit, prox = _collision(k, objects, c, ego, fs, self._obj_tmax)
             if hit:
                 return self._reject(k, "collision")
         # 6. oncoming lanes only to get around a STOPPED obstacle in our lane (D-030 update); otherwise the progress
@@ -500,7 +513,33 @@ def _oncoming_fraction(bev: BEV | None, ego: EgoState, pts: np.ndarray) -> float
     return float(np.mean(drv & ~same))
 
 
-def _collision(k: Candidate, objects: list[Track], c: LatticeConfig, ego: EgoState, fs: FrenetState) -> tuple[bool, float]:
+def _prediction_cutoffs(objects: list[Track], bev: BEV | None, ego: EgoState, t_max: float) -> dict[int, float]:
+    """Constant-velocity prediction, truncated where it leaves the road: for each vehicle, the first time its
+    extrapolated centre lands on a NON-drivable cell inside the grid; it is held there afterwards. Why: at junctions,
+    cars 60 m away extrapolated in a straight line for 5 s crossed our path through buildings, so an unprotected
+    left turn never found a gap (B1 smoke 3, route 334). Pedestrians/cyclists are not truncated (sidewalks)."""
+    out: dict[int, float] = {}
+    if bev is None or "drivable" not in bev.channels:
+        return out
+    from bev.rasterize import GridSpec, world_to_grid
+    spec = GridSpec(res=bev.resolution, height=bev.grid.shape[1], width=bev.grid.shape[2])
+    drv = bev.grid[bev.channels.index("drivable")]
+    ts = np.arange(0.0, t_max + 1e-9, 0.25)
+    for o in objects:
+        if o.kind in ("pedestrian", "cyclist", "static") or math.hypot(o.vx, o.vy) < 0.5:
+            continue
+        rc = world_to_grid(np.stack([o.x + o.vx * ts, o.y + o.vy * ts], axis=1), ego.x, ego.y, ego.yaw, spec)
+        r, col = np.floor(rc[:, 0]).astype(int), np.floor(rc[:, 1]).astype(int)
+        ok = (r >= 0) & (r < spec.height) & (col >= 0) & (col < spec.width)
+        off = np.zeros(len(ts), bool)
+        off[ok] = drv[r[ok], col[ok]] < 0.5
+        if off.any():
+            out[o.id] = float(ts[int(np.argmax(off))])
+    return out
+
+
+def _collision(k: Candidate, objects: list[Track], c: LatticeConfig, ego: EgoState, fs: FrenetState,
+               tmax: dict[int, float] | None = None) -> tuple[bool, float]:
     """Time-indexed check: ego = 3 circles along its length; each object = 3 circles along its length, moved at
     constant velocity. Returns (collides, proximity score). Objects BEHIND the ego are ignored for candidates that
     keep their lane (they must avoid us), but not for lateral moves (a lane change can cut someone off)."""
@@ -535,11 +574,16 @@ def _collision(k: Candidate, objects: list[Track], c: LatticeConfig, ego: EgoSta
         ooff = np.array([-2 / 3, 0.0, 2 / 3]) * (o.length / 2)
         r_o = math.hypot(o.length / 6, o.width / 2)
         tt = np.maximum(t[:, None] + np.arange(-buf, buf + 1e-9, 0.25)[None, :], 0.0)  # (T, B)
+        if tmax and o.id in tmax:
+            tt = np.minimum(tt, tmax[o.id])  # held where the prediction leaves the road
         oxs = (o.x + o.vx * tt)[..., None] + math.cos(o.yaw) * ooff  # (T, B, 3)
         oys = (o.y + o.vy * tt)[..., None] + math.sin(o.yaw) * ooff
         dist = np.hypot(ex[:, None, :, None] - oxs[:, :, None, :], ey[:, None, :, None] - oys[:, :, None, :])
         clearance = dist.min(axis=(1, 2, 3)) - r_e - r_o  # (T,)
         if np.any(clearance < margin):
+            ti = int(np.argmax(clearance < margin))
+            k.blocker = (o.id, o.kind, round(float(np.hypot(o.x - ego.x, o.y - ego.y)), 1),
+                         round(float(np.hypot(o.vx, o.vy)), 1), round(float(t[ti]), 1))
             return True, math.inf
         prox = max(prox, float(np.max(np.exp(-np.maximum(clearance, 0.0) / (2.0 if ped else 1.0)))))
     return False, prox
