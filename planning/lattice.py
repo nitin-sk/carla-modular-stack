@@ -36,11 +36,19 @@ from planning.route_follow import speed_profile
 class LatticeConfig:
     dt: float = 0.1  # [s] sampling of candidates
     horizon: float = 5.0  # [s]
-    lat_offsets: tuple[float, ...] = (-3.5, -1.0, -0.5, 0.0, 0.5, 1.0, 3.5)  # [m] d targets (+ = right)
+    lat_offsets: tuple[float, ...] = (-3.5, -0.5, 0.0, 0.5, 3.5)  # [m] d targets (+ = right)
     lat_durations: tuple[float, ...] = (2.0, 3.5)  # [s]
     speed_fractions: tuple[float, ...] = (1.0, 0.7, 0.4)  # of the reference speed
     lon_durations: tuple[float, ...] = (2.0, 4.0)  # [s]
     stop_durations: tuple[float, ...] = (2.0, 3.0, 4.0, 5.0)  # [s]
+    # (A) durations derived from the limits: the shortest feasible T × these factors are added (smoke test: fixed
+    #     T ≤ 5 s made every move from standstill violate the 3 m/s² limit, so the car never left the line)
+    duration_factors: tuple[float, ...] = (1.0, 1.5)
+    max_duration: float = 20.0  # [s]
+    # (B) below this speed, lateral motion is planned against distance d(s), not time d(t): at walking pace a time-
+    #     based sideways move becomes a near-infinite curvature (all lateral candidates were rejected at standstill)
+    low_speed: float = 3.0  # [m/s]
+    lat_lengths: tuple[float, ...] = (6.0, 12.0, 20.0)  # [m] for d(s)
     # speed reference = B0's speed profile (planning/route_follow.speed_profile)
     v_max: float = 8.33
     v_hard_max: float = 20.0
@@ -64,7 +72,9 @@ class LatticeConfig:
     time_buffer_pedestrian: float = 1.5  # [s]
     time_buffer_vehicle: float = 0.5  # [s]
     stop_gap: float = 1.0  # [m] stop the FRONT bumper this far before a stop line
-    follow_gap: float = 4.0  # [m] bumper-to-bumper gap when stopping behind an obstacle
+    # [m] bumper-to-bumper gap when stopping behind a STATIONARY obstacle: from standstill the car needs ≥ 6 m to pull
+    # out around it within the curvature limit (measured in tests/test_lattice.py; 4 m left it boxed in)
+    follow_gap: float = 7.0
     lane_half_width: float = 1.75  # [m] corridor for "in my lane" tests
     oncoming_allowed_fraction: float = 0.05  # share of path in oncoming lanes tolerated without a stopped obstacle
     stop_sign_served_speed: float = 0.3  # [m/s] a stop counts once we're this slow …
@@ -79,7 +89,8 @@ class LatticeConfig:
     def __post_init__(self):
         if isinstance(self.weights, dict):  # from YAML; unknown keys raise TypeError (caught by build_params)
             self.weights = CostWeights(**self.weights)
-        for name in ("lat_offsets", "lat_durations", "speed_fractions", "lon_durations", "stop_durations"):
+        for name in ("lat_offsets", "lat_durations", "speed_fractions", "lon_durations", "stop_durations",
+                     "duration_factors", "lat_lengths"):
             setattr(self, name, tuple(getattr(self, name)))
 
 
@@ -111,6 +122,7 @@ class LatticePlanner:
         self._idx: int | None = None
         self._served_stop_s: list[float] = []
         self._prev_d_target = 0.0
+        self._prev_plan: tuple | None = None
         self.last: list[Candidate] = []
 
     # ---- public ------------------------------------------------------------------------------------------------
@@ -122,6 +134,15 @@ class LatticePlanner:
         fs, self._idx = ref.from_cartesian(ego.x, ego.y, ego.yaw, max(ego.speed, 0.0),
                                            start=max((self._idx or 0) - 2, 0),
                                            window=None if self._idx is None else c.search_window)
+        # (C) start from the previous plan's ACCELERATION (speed and position stay measured): replanning from a0 = 0
+        #     every tick made each new plan start flat, so acceleration never built up (car crept at ~0.3 m/s)
+        a0 = 0.0
+        if self._prev_plan is not None and ego.t > self._prev_plan[0]:
+            tp, vp, ap = self._prev_plan[1:]
+            dt_since = ego.t - self._prev_plan[0]
+            if abs(float(np.interp(dt_since, tp, vp)) - max(ego.speed, 0.0)) < 1.5:
+                a0 = float(np.interp(dt_since, tp, ap))
+        fs = FrenetState(fs.s, fs.s_d, a0, fs.d, fs.d_d, 0.0)
         t = np.arange(0.0, c.horizon + 1e-9, c.dt)
         v_cap = self._v_cap(ego)
         s_grid = np.arange(fs.s, min(fs.s + 150.0, ref.length) + 1e-6, 1.0)
@@ -154,6 +175,7 @@ class LatticePlanner:
             best = next(k for k in cands if k.kind == "emergency" and abs(k.d_target - fs.d) < 1e-6)
             fallback = True
         self._prev_d_target = best.d_target
+        self._prev_plan = (ego.t, best.t, best.sd_t, best.sdd_t)
         self._update_served(ego, fs, stops)
         self.last = cands
         traj = self._to_trajectory(best, fs, ref)
@@ -249,21 +271,28 @@ class LatticePlanner:
         v_goal = float(np.interp(fs.s + v0 * 2.0, s_grid, v_ref_grid))
         lons: list[tuple[str, Poly | None, float]] = []  # (kind, s-poly, T)
         for frac in c.speed_fractions:
-            for T in c.lon_durations:
+            for T in self._speed_durations(v0, fs.s_dd, frac * v_goal):
                 lons.append(("keep", Poly(quartic_coefficients(fs.s, v0, fs.s_dd, frac * v_goal, 0.0, T)), T))
         for v_lead in leads:
-            for T in c.lon_durations:
-                lons.append(("follow", Poly(quartic_coefficients(fs.s, v0, fs.s_dd, min(v_lead, v_goal), 0.0, T)), T))
+            v_f = min(v_lead, v_goal)
+            for T in self._speed_durations(v0, fs.s_dd, v_f):
+                lons.append(("follow", Poly(quartic_coefficients(fs.s, v0, fs.s_dd, v_f, 0.0, T)), T))
         for reason, s_stop in stops:
             if s_stop <= fs.s + 0.05:
                 continue
-            for T in c.stop_durations:
+            for T in self._stop_durations(fs, s_stop):
                 lons.append((f"stop:{reason}", Poly(quintic_coefficients(fs.s, v0, fs.s_dd, s_stop, 0.0, 0.0, T)), T))
         lons.append(("emergency", None, 0.0))
         lats: list[tuple[float, Poly, float]] = []
-        for dt_ in c.lat_offsets:
-            for T in c.lat_durations:
-                lats.append((dt_, Poly(quintic_coefficients(fs.d, fs.d_d, 0.0, dt_, 0.0, 0.0, T)), T))
+        if v0 < c.low_speed:  # d(s): T_lat < 0 marks "length in metres along s"
+            dprime = fs.d_d / max(fs.s_d, 0.5)  # ∂d/∂s ≈ tan Δψ
+            for dt_ in c.lat_offsets:
+                for Ls in c.lat_lengths:
+                    lats.append((dt_, Poly(quintic_coefficients(fs.d, dprime, 0.0, dt_, 0.0, 0.0, Ls)), -Ls))
+        else:
+            for dt_ in c.lat_offsets:
+                for T in c.lat_durations:
+                    lats.append((dt_, Poly(quintic_coefficients(fs.d, fs.d_d, 0.0, dt_, 0.0, 0.0, T)), T))
         # emergency braking also in the CURRENT lateral position (the fallback)
         lats.append((fs.d, Poly(np.array([fs.d, 0.0, 0.0, 0.0, 0.0, 0.0])), 0.0))
 
@@ -276,16 +305,44 @@ class LatticePlanner:
                 i += 1
         return cands
 
+    def _speed_durations(self, v0: float, a0: float, v1: float) -> list[float]:
+        """Base durations plus the shortest one within the acceleration limits × factors. For a quartic from
+        (v0, a0 = 0) to (v1, 0) the peak acceleration is 1.5·|Δv|/T, so T_min = 1.5·|Δv|/a_lim (+ slack for a0)."""
+        c = self.cfg
+        a_lim = c.a_accel_max if v1 >= v0 else c.a_decel_max
+        t_min = 1.5 * abs(v1 - v0) / a_lim + abs(a0) / a_lim
+        # derived durations replace the fixed list (keeps the candidate count, and so the plan time, down)
+        return sorted({min(c.max_duration, max(t_min, min(c.lon_durations)) * f) for f in c.duration_factors})
+
+    def _stop_durations(self, fs: FrenetState, s_stop: float) -> list[float]:
+        """Base durations plus the shortest T (0.5 s grid) whose quintic to the stop point stays within the
+        acceleration limits and never reverses, × factors."""
+        c = self.cfg
+        v0 = max(fs.s_d, 0.0)
+        tt = np.linspace(0.0, 1.0, 41)
+        t_min = None
+        for T in np.arange(0.5, c.max_duration + 1e-9, 0.5):
+            p = Poly(quintic_coefficients(fs.s, v0, fs.s_dd, s_stop, 0.0, 0.0, T))
+            a, v = p.ddx(tt * T), p.dx(tt * T)
+            if a.max() <= c.a_accel_max and a.min() >= -c.a_decel_max and v.min() >= -0.1:
+                t_min = float(T)
+                break
+        if t_min is None:  # nothing within the limits: keep the fixed list (rejected later, but logged)
+            return list(c.stop_durations)
+        return sorted({min(c.max_duration, t_min * f) for f in c.duration_factors})
+
     def _sample(self, k: Candidate, fs: FrenetState) -> None:
         """Sample s(t), ṡ, s̈ and d(t). Profiles are shared by many candidates (≈14 longitudinal × 15 lateral), so
         each is sampled once per tick and cached (cut polynomial evaluations from ~2,100 to ~30 per plan)."""
-        key_lon, key_lat = ("lon", k.kind, id(k.s)), ("lat", id(k.d), k.d_target)
+        key_lon = ("lon", k.kind, id(k.s))
         if key_lon not in self._cache:
             self._sample_lon(k, fs)
             self._cache[key_lon] = (k.s_t, k.sd_t, k.sdd_t)
         k.s_t, k.sd_t, k.sdd_t = self._cache[key_lon]
+        # distance-based lateral profiles depend on this candidate's s(t): key on the longitudinal profile too
+        key_lat = ("lat", id(k.d), k.d_target) + ((id(k.s),) if k._T_lat < 0 else ())  # type: ignore[attr-defined]
         if key_lat not in self._cache:
-            self._sample_lat(k)
+            self._sample_lat(k, fs.s)
             self._cache[key_lat] = k.d_t
         k.d_t = self._cache[key_lat]
 
@@ -310,9 +367,13 @@ class LatticePlanner:
                 k.sd_t = np.where(after, k.s.dx(T), k.sd_t)
             k.sdd_t = np.where(after, 0.0, k.sdd_t)
 
-    def _sample_lat(self, k: Candidate) -> None:
+    def _sample_lat(self, k: Candidate, s0: float = 0.0) -> None:
         t = k.t
         T_lat = k._T_lat  # type: ignore[attr-defined]
+        if T_lat < 0:  # d(s) over |T_lat| metres from the start
+            u = np.clip(k.s_t - s0, 0.0, -T_lat)
+            k.d_t = np.where(k.s_t - s0 > -T_lat, k.d_target, k.d.x(u))
+            return
         tl = np.minimum(t, T_lat) if T_lat > 0 else np.zeros_like(t)
         k.d_t = np.where(t > T_lat, k.d_target, k.d.x(tl)) if T_lat > 0 else np.full_like(t, k.d_target)
 
@@ -321,12 +382,12 @@ class LatticePlanner:
                   lane_cap: float = float("inf")) -> None:
         c = self.cfg
         self._sample(k, fs)
-        k.xy = ref.to_cartesian(k.s_t, k.d_t)
-        # 1. longitudinal limits
+        # 1. longitudinal limits first: they depend only on the s-profile and are cheap (no Cartesian conversion)
         if np.any(k.sd_t < -0.1):
             return self._reject(k, "reverse")
         if k.kind != "emergency" and (np.any(k.sdd_t > c.a_accel_max + 1e-6) or np.any(k.sdd_t < -c.a_decel_max - 1e-6)):
             return self._reject(k, "accel")
+        k.xy = ref.to_cartesian(k.s_t, k.d_t)
         # 2. curvature / lateral acceleration (from the Cartesian samples; only where the car moves)
         seg = np.diff(k.xy, axis=0)
         ds = np.hypot(seg[:, 0], seg[:, 1])

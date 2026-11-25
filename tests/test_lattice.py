@@ -143,3 +143,42 @@ def test_urban_road_stays_behind_moderately_slower_traffic_instead_of_weaving():
     lead = Track(id=1, x=45.0, y=0.0, vx=6.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
     _, tr = plan(ego_at(20.0, 6.0, limit_kmh=30.0), objects=[lead], left_oncoming=False)
     assert abs(tr.info["chosen_d"]) < 1.0
+
+
+# ---- standstill cases from the B1 smoke test (results/scratch/b1smoke): the car must not freeze -----------------
+
+def test_pulls_away_from_standstill_closed_loop():
+    """Ideal tracking of each tick's plan for 3 s. Before the fix: target ≈ 0.3 m/s forever (no acceleration build-up,
+    every faster profile violating 3 m/s² with fixed durations)."""
+    p = LatticePlanner(LatticeConfig())
+    x, v, t = 20.0, 0.0, 0.0
+    for _ in range(60):
+        ego = EgoState(x=x, y=0.3, yaw=0.0, speed=v, t=t, speed_limit=30 / 3.6)
+        tr = p.plan(make_bev(ego), ego, ROUTE)
+        assert not tr.info["fallback"] and tr.info["chosen_kind"] != "emergency"
+        v_next = float(np.interp(0.05, tr.info["t_plan"], tr.info["v_plan"]))
+        x, v, t = x + 0.5 * (v + v_next) * 0.05, v_next, t + 0.05
+    assert v > 4.0
+
+
+def test_creeps_up_to_a_stopped_car_far_ahead_from_standstill_and_stops_behind_it():
+    """Closed loop with ideal tracking. Before the fix: no forward candidate was feasible from standstill (every
+    stop profile with T ≤ 5 s needed > 3 m/s²), so the car stood still 25 m behind and was declared blocked."""
+    blocker = Track(id=1, x=50.0, y=0.0, vx=0.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
+    p = LatticePlanner(LatticeConfig())
+    x, v, t = 20.0, 0.0, 0.0
+    for _ in range(400):  # 20 s
+        ego = EgoState(x=x, y=0.0, yaw=0.0, speed=v, t=t, speed_limit=30 / 3.6)
+        tr = p.plan(make_bev(ego, two_lanes=False, objects=[blocker]), ego, ROUTE)
+        assert not tr.info["fallback"]
+        v_next = float(np.interp(0.05, tr.info["t_plan"], tr.info["v_plan"]))
+        x, v, t = x + 0.5 * (v + v_next) * 0.05, v_next, t + 0.05
+    front, rear_of_blocker = x + p.cfg.ego_half_length, 50.0 - 2.3
+    assert v < 0.1 and rear_of_blocker - 10.0 < front < rear_of_blocker - 1.0
+
+
+def test_steers_around_a_blocker_from_standstill_with_the_stopping_gap():
+    # stopped 7 m (follow_gap) behind a parked car, left lane free: pulls out via a distance-based lane change
+    blocker = Track(id=1, x=20.0 + 2.45 + 7.0 + 2.3, y=0.0, vx=0.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
+    _, tr = plan(ego_at(20.0, 0.0), objects=[blocker])
+    assert tr.info["chosen_d"] == pytest.approx(-3.5)
