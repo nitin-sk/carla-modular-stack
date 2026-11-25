@@ -232,3 +232,64 @@ def test_passing_an_oncoming_car_on_narrow_3_m_lanes_is_not_a_collision():
     assert any(k.feasible for k in keep)
     # it keeps driving in its lane; a small nudge away from the oncoming car (proximity cost) is fine
     assert tr.info["chosen_kind"] in ("keep", "follow") and abs(tr.info["chosen_d"]) <= 0.5
+
+
+
+def _scenes():
+    blocker = Track(id=1, x=50.0, y=0.0, vx=0.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
+    lead = Track(id=2, x=45.0, y=0.0, vx=4.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
+    ped = Track(id=7, x=40.0, y=4.0, vx=0.0, vy=-1.5, length=0.6, width=0.6, kind="pedestrian", yaw=-math.pi / 2)
+    traffic = [Track(id=10 + i, x=30 + 10 * i, y=(-3.5 if i % 2 else 0.0) + 0.1, vx=3.0 * (i % 3), vy=0.0,
+                     length=4.6, width=2.0, kind="vehicle") for i in range(8)]
+    return [(ego_at(20.0, 0.0), {}), (ego_at(20.0, 8.0), {"objects": [blocker]}),
+            (ego_at(20.0, 6.0), {"objects": [lead]}), (ego_at(20.0, 6.0), {"objects": [lead], "left_oncoming": True}),
+            (ego_at(20.0, 8.0), {"objects": [ped]}), (ego_at(20.0, 8.0), {"objects": [*traffic, ped]}),
+            (ego_at(20.0, 0.0), {"objects": traffic}), (ego_at(20.0, 8.0), {"tl_line_x": 45.0})]
+
+
+@pytest.mark.parametrize("i", range(8))
+def test_lazy_collision_checking_picks_exactly_what_checking_everything_picks(i):
+    ego, kw = _scenes()[i]
+    lazy, full = LatticePlanner(LatticeConfig()), LatticePlanner(LatticeConfig(lazy_collision=False))
+    a, b = lazy.plan(make_bev(ego, **kw), ego, ROUTE), full.plan(make_bev(ego, **kw), ego, ROUTE)
+    assert a.id == b.id and a.info["chosen_cost"] == pytest.approx(b.info["chosen_cost"])
+    assert a.info["fallback"] == b.info["fallback"]
+
+
+
+def test_batched_cost_equals_reference_cost():
+    """The planner computes costs batched; planning/costs.candidate_cost documents them. They must agree."""
+    from planning.costs import candidate_cost
+    lead = Track(id=2, x=45.0, y=0.0, vx=4.0, vy=0.0, length=4.6, width=2.0, kind="vehicle")
+    ego = ego_at(20.0, 6.0)
+    p = LatticePlanner(LatticeConfig(lazy_collision=False))
+    p.plan(make_bev(ego, objects=[lead]), ego, ROUTE)
+    checked = [k for k in p.last if k.feasible]
+    assert checked
+    for k in checked[:20]:
+        v_des = np.full_like(k.s_t, 50 / 3.6)  # straight road: reference = speed limit
+        cap = 4.0 if abs(k.d_target) < LatticeConfig().lane_half_width else float("inf")
+        cost, _ = candidate_cost(k, np.minimum(v_des, cap), k.terms["proximity"], 0.0, 0.0, p.cfg.weights,
+                                     p.cfg.dt, k.terms["oncoming"], v_des, cap)
+        assert cost == pytest.approx(k.cost, rel=1e-6, abs=1e-6)
+
+
+def _parked_patrol(x, sideways):
+    """Leaderboard parked Nissan Patrol in a 2.5 m parking lane right of our 3.5 m lane (centre 0.1 m inside the
+    parking-lane centre, as measured for the 10791 slots). sideways=True: the box the oracle drew before D-034 from
+    CARLA's mesh extent (x 1.51 as half-length, y 2.28 as half-width)."""
+    hl, hw = (1.51, 2.28) if sideways else (2.50, 0.97)
+    return Track(id=77, x=x, y=1.75 + 1.25 - 0.1, vx=0.0, vy=0.0, length=2 * hl, width=2 * hw, kind="vehicle")
+
+
+def test_drives_past_a_parked_car_in_the_parking_lane_with_the_vehicle_margin():
+    """Route 10791 (D-034): with the true box, keeping the lane past a parked car is feasible at the VEHICLE margin;
+    with the old sideways box the car poked ~1 m into our lane and every in-lane candidate was blocked."""
+    def passes(sideways):
+        ego = ego_at(20.0, 6.0)
+        p = LatticePlanner(LatticeConfig(lazy_collision=False))
+        p.plan(make_bev(ego, objects=[_parked_patrol(40.0, sideways)]), ego, ROUTE)
+        return any(k.feasible and abs(k.d_target) < 0.6 and float(np.max(k.s_t)) > 45.0 for k in p.last)
+
+    assert passes(sideways=False)
+    assert not passes(sideways=True)

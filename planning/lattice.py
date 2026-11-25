@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from core.types import BEV, EgoState, Route, Track, Trajectory
-from planning.costs import CostWeights, candidate_cost
+from planning.costs import CostWeights
 from planning.frenet import FrenetState, ReferenceLine
 from planning.quintic import Poly, quartic_coefficients, quintic_coefficients
 from planning.route_follow import speed_profile
@@ -66,6 +66,11 @@ class LatticeConfig:
     ego_half_width: float = 1.05
     margin_vehicle: float = 0.4  # [m] added clearance to vehicles/props
     margin_pedestrian: float = 1.0  # [m] added clearance to pedestrians/cyclists
+    # [m] static props only (`static.prop.*`: cones, warning signs, barriers; crashed/parked cars are vehicles): exact,
+    # non-moving positions, so no prediction uncertainty. With the vehicle margin a cone line on the lane boundary
+    # blocked the adjacent lane's centre (B1 smoke, 18868). Sized to cover controller tracking error: margin + circle
+    # inflation (ego 0.17 m, cone 0.01 m) = 0.38 m ≥ B0's |CTE| p95 0.36 m (b0_dev_v2; p99 0.83 m not covered)
+    margin_static: float = 0.2
     # temporal buffer: the ego at time t must also clear where each object will be within ±buffer seconds, so the
     # planner can't "squeeze past" just before an object arrives (it accelerated to 12 m/s in front of a crossing
     # pedestrian without this, tests/test_lattice.py) nor arrive just after it has gone
@@ -77,6 +82,10 @@ class LatticeConfig:
     follow_gap: float = 7.0
     lane_half_width: float = 1.75  # [m] corridor for "in my lane" tests
     oncoming_allowed_fraction: float = 0.05  # share of path in oncoming lanes tolerated without a stopped obstacle
+    # Collision checks lazily in cost order with an exact bound (proximity only ADDS cost): once the next cheapest
+    # candidate's cost without proximity is ≥ the best checked total, nothing left can win. Same choice as checking
+    # everything (tests/test_lattice.py compares both); unchecked candidates are logged as such.
+    lazy_collision: bool = True
     stop_sign_served_speed: float = 0.3  # [m/s] a stop counts once we're this slow …
     stop_sign_served_dist: float = 4.0  # [m] … within this distance of the line
     # output
@@ -166,14 +175,24 @@ class LatticePlanner:
         # 4 m/s lead under a 13.9 m/s limit cost 83 and pulling into the oncoming lane 59 (tests/test_lattice.py).
         # Stopped blockers (< 1 m/s) are obstacles, not leads, so the car still goes around them.
         self._obj_tmax = _prediction_cutoffs(objects, bev, ego, t[-1] + c.time_buffer_vehicle)
-        for cand in cands:
-            caps = [v for d, v in lane_leads if abs(d - cand.d_target) < self.cfg.lane_half_width]
-            cap = min(caps) if caps else float("inf")
-            v_cost_grid = np.minimum(v_ref_grid, cap)
-            self._evaluate(cand, fs, ref, bev, ego, objects, stops, s_grid, v_cost_grid, v_ref_grid, cap)
-        feas = [k for k in cands if k.feasible]
-        if feas:
-            best = min(feas, key=lambda k: k.cost)
+        # pass 1: everything except collisions, batched over all candidates (latency: was a Python loop)
+        self._evaluate_batch(cands, fs, ref, bev, ego, stops, s_grid, v_ref_grid, lane_leads)
+        best = None
+        for k in sorted((k for k in cands if k.feasible), key=lambda k: k.cost):  # pass 2: collisions, cheapest first
+            if c.lazy_collision and best is not None and k.cost >= best.cost:
+                k.reason = "unchecked"  # cannot beat `best` whatever its collision status (bound is exact)
+                continue
+            if objects:
+                hit, prox = _collision(k, objects, c, ego, fs, self._obj_tmax)
+                if hit:
+                    self._reject(k, "collision")
+                    continue
+                k.terms["proximity"] = prox
+                k.cost += c.weights.proximity * prox
+            if best is None or k.cost < best.cost:
+                best = k
+        feas = [k for k in cands if k.feasible and k.reason != "unchecked"]
+        if best is not None:
             fallback = False
         else:
             best = next(k for k in cands if k.kind == "emergency" and abs(k.d_target - fs.d) < 1e-6)
@@ -189,6 +208,7 @@ class LatticePlanner:
             "chosen_d": best.d_target, "chosen_cost": best.cost, "chosen_terms": best.terms,
             "stops": [(r, round(s - fs.s, 1)) for r, s in stops],
             "reject_counts": _count(k.reason for k in cands if not k.feasible),
+            "n_unchecked": sum(k.reason == "unchecked" for k in cands),
             # which objects block candidates (id, kind, distance m, speed m/s, conflict time s): most frequent first
             "blockers": [list(b) + [n] for b, n in sorted(_count(getattr(k, "blocker", None) for k in cands
                                                                   if k.reason == "collision").items(),
@@ -385,66 +405,94 @@ class LatticePlanner:
         tl = np.minimum(t, T_lat) if T_lat > 0 else np.zeros_like(t)
         k.d_t = np.where(t > T_lat, k.d_target, k.d.x(tl)) if T_lat > 0 else np.full_like(t, k.d_target)
 
-    # ---- evaluation --------------------------------------------------------------------------------------------
-    def _evaluate(self, k: Candidate, fs, ref, bev, ego, objects, stops, s_grid, v_ref_grid, v_des_grid,
-                  lane_cap: float = float("inf")) -> None:
+    # ---- evaluation ------------------------------------------------------------------------------------------
+    def _evaluate_batch(self, cands, fs, ref, bev, ego, stops, s_grid, v_ref_grid, lane_leads) -> None:
+        """Pass 1 for ALL candidates as (K, T) arrays: limits, curvature, drivable footprint, stop lines, oncoming rule,
+        and every cost term except proximity (added in pass 2 after the collision check). Same checks and costs as
+        the per-candidate version it replaced (tests/test_lattice.py::test_batched_cost_equals_reference_cost)."""
         c = self.cfg
-        self._sample(k, fs)
-        # 1. longitudinal limits first: they depend only on the s-profile and are cheap (no Cartesian conversion)
-        if np.any(k.sd_t < -0.1):
-            return self._reject(k, "reverse")
-        if k.kind != "emergency" and (np.any(k.sdd_t > c.a_accel_max + 1e-6) or np.any(k.sdd_t < -c.a_decel_max - 1e-6)):
-            return self._reject(k, "accel")
-        k.xy = ref.to_cartesian(k.s_t, k.d_t)
-        # 2. curvature / lateral acceleration, measured over ≥ 1 m of PATH (not per time sample): the route is a
-        #    1 m polyline with small heading kinks at its vertices; at crawling speed consecutive samples are cm apart,
-        #    so kink / tiny ds gave fake curvature far above the limit and rejected every candidate (B1 smoke, 24519)
-        seg = np.diff(k.xy, axis=0)
-        ds = np.hypot(seg[:, 0], seg[:, 1])
-        heading = np.unwrap(np.arctan2(seg[:, 1], seg[:, 0]))
-        arc = np.r_[0.0, np.cumsum(ds)]
-        if arc[-1] > 2.0:
-            sa = np.arange(0.0, arc[-1], 1.0)
-            px, py = np.interp(sa, arc, k.xy[:, 0]), np.interp(sa, arc, k.xy[:, 1])
-            h = np.unwrap(np.arctan2(np.diff(py), np.diff(px)))
-            kappa = np.abs(np.diff(h)) / 1.0  # [1/m] over 1 m chords
-            if kappa.size and np.any(kappa > c.kappa_max):
-                return self._reject(k, "curvature")
-            v_at = np.interp(sa[1:-1], arc, k.sd_t)
-            if kappa.size and np.any(v_at**2 * kappa > c.a_lat_hard):
-                return self._reject(k, "lat_accel")
-        # 3. drivable footprint (centre + both sides), inside the grid only
+        for k in cands:
+            self._sample(k, fs)
+        S = np.stack([k.s_t for k in cands])
+        SD = np.stack([k.sd_t for k in cands])
+        SDD = np.stack([k.sdd_t for k in cands])
+        D = np.stack([k.d_t for k in cands])
+        K, T = S.shape
+        emergency = np.array([k.kind == "emergency" for k in cands])
+        reason = np.full(K, "", dtype=object)
+
+        def reject(mask, why):
+            new = mask & (reason == "")
+            reason[new] = why
+
+        # 1. longitudinal limits
+        reject((SD < -0.1).any(1), "reverse")
+        reject(~emergency & ((SDD > c.a_accel_max + 1e-6) | (SDD < -c.a_decel_max - 1e-6)).any(1), "accel")
+        # Cartesian, once for every sample of every candidate
+        XY = ref.to_cartesian(S.ravel(), D.ravel()).reshape(K, T, 2)
+        seg = np.diff(XY, axis=1)
+        ds = np.hypot(seg[..., 0], seg[..., 1])
+        heading = np.arctan2(seg[..., 1], seg[..., 0])
+        # 2. curvature / lateral acceleration over ≥ 1 m chords (see the per-candidate note below)
+        arc = np.concatenate([np.zeros((K, 1)), np.cumsum(ds, axis=1)], axis=1)
+        for i in np.nonzero((reason == "") & (arc[:, -1] > 2.0))[0]:
+            sa = np.arange(0.0, arc[i, -1], 1.0)
+            px, py = np.interp(sa, arc[i], XY[i, :, 0]), np.interp(sa, arc[i], XY[i, :, 1])
+            kap = np.abs(np.diff(np.unwrap(np.arctan2(np.diff(py), np.diff(px)))))
+            if kap.size and (kap > c.kappa_max).any():
+                reason[i] = "curvature"
+            elif kap.size and ((np.interp(sa[1:-1], arc[i], SD[i]) ** 2 * kap) > c.a_lat_hard).any():
+                reason[i] = "lat_accel"
+        # 3. drivable footprint + oncoming share, one grid gather for everything
+        yaw = np.concatenate([heading, heading[:, -1:]], axis=1)
+        yaw = np.where(np.concatenate([ds, np.zeros((K, 1))], axis=1) > 0.05, yaw, ego.yaw)
+        oncoming = np.zeros(K)
         if bev is not None and "drivable" in bev.channels:
-            yaw = np.r_[heading, heading[-1:]] if len(heading) else np.full(len(k.xy), ego.yaw)
-            yaw = np.where(np.r_[ds, 0.0] > 0.05, yaw, ego.yaw)
-            n = np.stack([-np.sin(yaw), np.cos(yaw)], axis=1) * (c.ego_half_width * 0.8)
-            pts = np.concatenate([k.xy, k.xy + n, k.xy - n])
-            if _grid_fraction(bev, ego, pts, "drivable") < 0.999:
-                return self._reject(k, "off_road")
+            nrm = np.stack([-np.sin(yaw), np.cos(yaw)], axis=-1) * (c.ego_half_width * 0.8)
+            pts = np.stack([XY, XY + nrm, XY - nrm], axis=2)  # (K, T, 3, 2)
+            drv, inside = _gather(bev, ego, pts.reshape(-1, 2), "drivable")
+            drv, inside = drv.reshape(K, T, 3), inside.reshape(K, T, 3)
+            off = (inside & ~drv).sum(axis=(1, 2)) > 0.001 * np.maximum(inside.sum(axis=(1, 2)), 1)
+            reject(off, "off_road")
+            if "same_direction" in bev.channels:
+                same, _ = _gather(bev, ego, XY.reshape(-1, 2), "same_direction")
+                same = same.reshape(K, T)
+                c_in, c_drv = inside[:, :, 0], drv[:, :, 0]
+                oncoming = (c_in & c_drv & ~same).sum(1) / np.maximum(c_in.sum(1), 1)
         # 4. stop lines we can still stop for
         v0 = max(fs.s_d, 0.0)
-        for reason, s_stop in stops:
-            if reason not in ("red_light", "stop_sign"):
+        s_max = S.max(1)
+        for why, s_stop in stops:
+            if why in ("red_light", "stop_sign") and s_stop - fs.s >= v0**2 / (2 * c.a_decel_max) - 0.5:
+                reject(s_max > s_stop + 0.5, f"runs_{why}")
+        # 6. oncoming lanes only to get around a STOPPED obstacle in our lane (D-030 update)
+        if not any(r == "obstacle" for r, _ in stops):
+            reject(oncoming > c.oncoming_allowed_fraction, "oncoming")
+        # 7. costs (same terms as planning/costs.candidate_cost), per-target-lane speed cap
+        d_target = np.array([k.d_target for k in cands])
+        cap = np.full(K, np.inf)
+        for d_l, v_l in lane_leads:
+            cap = np.where(np.abs(d_l - d_target) < c.lane_half_width, np.minimum(cap, v_l), cap)
+        v_des = np.interp(S, s_grid, v_ref_grid)
+        v_ref = np.minimum(v_des, cap[:, None])
+        w = c.weights
+        jerk_d = np.diff(D, 3, axis=1) / c.dt**3
+        jerk_s = np.diff(S, 3, axis=1) / c.dt**3
+        terms = {
+            "lat_jerk": np.mean(jerk_d**2, axis=1), "lon_jerk": np.mean(jerk_s**2, axis=1),
+            "offset": np.mean(D**2, axis=1), "speed": np.mean((v_ref - SD) ** 2, axis=1),
+            "proximity": np.zeros(K), "consistency": (d_target - self._prev_d_target) ** 2,
+            "lane_change": (np.abs(d_target - fs.d) > 1.0).astype(float), "oncoming": oncoming,
+            "progress": np.mean(np.maximum(v_des - cap[:, None], 0.0) ** 2, axis=1),
+        }
+        cost = sum(getattr(w, n) * v for n, v in terms.items())
+        for i, k in enumerate(cands):
+            k.xy = XY[i]
+            if reason[i]:
+                k.feasible, k.reason = False, reason[i]
                 continue
-            can_stop = s_stop - fs.s >= v0**2 / (2 * c.a_decel_max) - 0.5
-            if can_stop and np.max(k.s_t) > s_stop + 0.5:
-                return self._reject(k, f"runs_{reason}")
-        # 5. collisions with constant-velocity predictions
-        prox = 0.0
-        if objects:
-            hit, prox = _collision(k, objects, c, ego, fs, self._obj_tmax)
-            if hit:
-                return self._reject(k, "collision")
-        # 6. oncoming lanes only to get around a STOPPED obstacle in our lane (D-030 update); otherwise the progress
-        #    term would pull the car into oncoming traffic to pass slow-moving vehicles
-        oncoming = _oncoming_fraction(bev, ego, k.xy)
-        if oncoming > c.oncoming_allowed_fraction and not any(r == "obstacle" for r, _ in stops):
-            return self._reject(k, "oncoming")
-        # 7. cost
-        v_ref_t = np.interp(k.s_t, s_grid, v_ref_grid)
-        v_des_t = np.interp(k.s_t, s_grid, v_des_grid)
-        k.cost, k.terms = candidate_cost(k, v_ref_t, prox, self._prev_d_target, fs.d, c.weights, c.dt, oncoming, v_des_t,
-                                         lane_cap)
+            k.cost = float(cost[i])
+            k.terms = {n: float(v[i]) for n, v in terms.items()}
 
     @staticmethod
     def _reject(k: Candidate, reason: str) -> None:
@@ -485,39 +533,35 @@ def _count(reasons) -> dict[str, int]:
     return out
 
 
-def _grid_fraction(bev: BEV, ego: EgoState, pts: np.ndarray, channel: str) -> float:
-    """Fraction of the in-grid points whose cell is set in `channel` (points outside the grid are ignored)."""
+def _gather(bev: BEV, ego: EgoState, pts: np.ndarray, channel: str) -> tuple[np.ndarray, np.ndarray]:
+    """(value > 0.5, inside the grid) for world points `pts` (N, 2)."""
     from bev.rasterize import GridSpec, world_to_grid
     spec = GridSpec(res=bev.resolution, height=bev.grid.shape[1], width=bev.grid.shape[2])
     rc = world_to_grid(pts, ego.x, ego.y, ego.yaw, spec)
     r, col = np.floor(rc[:, 0]).astype(int), np.floor(rc[:, 1]).astype(int)
     ok = (r >= 0) & (r < spec.height) & (col >= 0) & (col < spec.width)
-    if not ok.any():
-        return 1.0
-    return float(np.mean(bev.grid[bev.channels.index(channel)][r[ok], col[ok]] > 0.5))
-
-
-def _oncoming_fraction(bev: BEV | None, ego: EgoState, pts: np.ndarray) -> float:
-    """Share of in-grid path points on drivable cells that are NOT same-direction (0 if the BEV has no such channel)."""
-    if bev is None or "same_direction" not in bev.channels:
-        return 0.0
-    from bev.rasterize import GridSpec, world_to_grid
-    spec = GridSpec(res=bev.resolution, height=bev.grid.shape[1], width=bev.grid.shape[2])
-    rc = world_to_grid(pts, ego.x, ego.y, ego.yaw, spec)
-    r, col = np.floor(rc[:, 0]).astype(int), np.floor(rc[:, 1]).astype(int)
-    ok = (r >= 0) & (r < spec.height) & (col >= 0) & (col < spec.width)
-    if not ok.any():
-        return 0.0
-    drv = bev.grid[bev.channels.index("drivable")][r[ok], col[ok]] > 0.5
-    same = bev.grid[bev.channels.index("same_direction")][r[ok], col[ok]] > 0.5
-    return float(np.mean(drv & ~same))
+    val = np.zeros(len(pts), bool)
+    val[ok] = bev.grid[bev.channels.index(channel)][r[ok], col[ok]] > 0.5
+    return val, ok
 
 
 # Bodies as N circles along their length, centres at ±(2i+1)/N of the half-length, radius √((L/2N)² + (W/2)²).
-# 3 circles over-stated the half-width by ≈0.27 m per car, so with the 0.4 m margin two cars in opposite lanes needed
-# ≈3.0 m between centrelines and every oncoming car on Town07's narrow lanes "collided" (B1 smoke 4, route 334).
+# 3 circles over-stated the half-width by ≈0.27 m per car (B1 smoke 4, route 334; see D-028 update).
 N_CIRCLES = 4
 CIRCLE_OFFSETS = (2 * np.arange(N_CIRCLES) + 1 - N_CIRCLES) / N_CIRCLES  # (−3/4, −1/4, 1/4, 3/4)
+
+
+def _predicted_poses(o: Track, tt: np.ndarray, tmax: dict[int, float] | None):
+    """Object poses at times tt (any shape): along each lane-following branch (D-032) if it has any, else at constant
+    velocity, held where that leaves the road (tmax)."""
+    speed = math.hypot(o.vx, o.vy)
+    if o.paths:
+        from bev.prediction import positions_at
+        for path in o.paths:
+            yield positions_at(path, speed * tt)
+        return
+    tt_cv = np.minimum(tt, tmax[o.id]) if tmax and o.id in tmax else tt
+    yield o.x + o.vx * tt_cv, o.y + o.vy * tt_cv, np.full(tt.shape, o.yaw)
 
 
 def _prediction_cutoffs(objects: list[Track], bev: BEV | None, ego: EgoState, t_max: float) -> dict[int, float]:
@@ -533,7 +577,7 @@ def _prediction_cutoffs(objects: list[Track], bev: BEV | None, ego: EgoState, t_
     drv = bev.grid[bev.channels.index("drivable")]
     ts = np.arange(0.0, t_max + 1e-9, 0.25)
     for o in objects:
-        if o.kind in ("pedestrian", "cyclist", "static") or math.hypot(o.vx, o.vy) < 0.5:
+        if o.kind in ("pedestrian", "cyclist", "static") or math.hypot(o.vx, o.vy) < 0.5 or o.paths:
             continue
         rc = world_to_grid(np.stack([o.x + o.vx * ts, o.y + o.vy * ts], axis=1), ego.x, ego.y, ego.yaw, spec)
         r, col = np.floor(rc[:, 0]).astype(int), np.floor(rc[:, 1]).astype(int)
@@ -574,22 +618,20 @@ def _collision(k: Candidate, objects: list[Track], c: LatticeConfig, ego: EgoSta
         if keeps_lane and rel_f < -c.ego_half_length:
             continue
         ped = o.kind in ("pedestrian", "cyclist")
-        margin = c.margin_pedestrian if ped else c.margin_vehicle
+        margin = c.margin_pedestrian if ped else (c.margin_static if o.kind == "static" else c.margin_vehicle)
         buf = c.time_buffer_pedestrian if ped else c.time_buffer_vehicle
-        # broad phase: the object's swept box over the horizon (± buffer) vs the candidate's box, 8 m slack
-        t_hi = t[-1] + buf
-        oxe, oye = (o.x, o.x + o.vx * t_hi), (o.y, o.y + o.vy * t_hi)
-        if (min(oxe) - 8 > xmax or max(oxe) + 8 < xmin or min(oye) - 8 > ymax or max(oye) + 8 < ymin):
-            continue
         ooff = CIRCLE_OFFSETS * (o.length / 2)
         r_o = math.hypot(o.length / (2 * N_CIRCLES), o.width / 2)
         tt = np.maximum(t[:, None] + np.arange(-buf, buf + 1e-9, 0.25)[None, :], 0.0)  # (T, B)
-        if tmax and o.id in tmax:
-            tt = np.minimum(tt, tmax[o.id])  # held where the prediction leaves the road
-        oxs = (o.x + o.vx * tt)[..., None] + math.cos(o.yaw) * ooff  # (T, B, 3)
-        oys = (o.y + o.vy * tt)[..., None] + math.sin(o.yaw) * ooff
-        dist = np.hypot(ex[:, None, :, None] - oxs[:, :, None, :], ey[:, None, :, None] - oys[:, :, None, :])
-        clearance = dist.min(axis=(1, 2, 3)) - r_e - r_o  # (T,)
+        clearance = np.full(len(t), np.inf)
+        for ox, oy, oyaw in _predicted_poses(o, tt, tmax):  # one (T, B) pose set per predicted branch
+            # broad phase: this branch's swept box vs the candidate's box, 8 m slack
+            if ox.min() - 8 > xmax or ox.max() + 8 < xmin or oy.min() - 8 > ymax or oy.max() + 8 < ymin:
+                continue
+            oxs = ox[..., None] + np.cos(oyaw)[..., None] * ooff  # (T, B, N)
+            oys = oy[..., None] + np.sin(oyaw)[..., None] * ooff
+            dist = np.hypot(ex[:, None, :, None] - oxs[:, :, None, :], ey[:, None, :, None] - oys[:, :, None, :])
+            clearance = np.minimum(clearance, dist.min(axis=(1, 2, 3)) - r_e - r_o)  # any branch counts
         if np.any(clearance < margin):
             ti = int(np.argmax(clearance < margin))
             k.blocker = (o.id, o.kind, round(float(np.hypot(o.x - ego.x, o.y - ego.y)), 1),

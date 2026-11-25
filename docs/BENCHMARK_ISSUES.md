@@ -64,3 +64,17 @@ location to the millimetre → penalty 0.36 instead of 0.6 (DS 36 instead of 60)
 in the file adds a collision criterion in route mode.
 **How we treat it:** scored as official (headline numbers unchanged). Our infraction-per-km tables count records as
 the official tools do. Failure analysis may additionally report de-duplicated collision counts, clearly labelled.
+
+## KI-4: Leaderboard parked cars report a wrong bounding box (`static.prop.mesh`)
+**What:** Bench2Drive's route scenario spawns parked cars near the ego as `static.prop.mesh` with a parked-car mesh
+at scale 0.9 (`leaderboard/scenarios/route_scenario.py:205–238`). For these actors, CARLA 0.9.15's
+`bounding_box.extent` has the car's long axis on local **y** (1.83–2.28 m) and an x extent of 1.17–1.51 m, which is
+0.3–0.6 m wider than any car's real half-width (0.80–0.97 m, measured on the same models spawned as drivable
+vehicles). The slot yaw is aligned with the lane, so a consumer that reads (extent.x, extent.y) as
+(half-length, half-width), as for `vehicle.*` actors, gets every parked car standing sideways about 1 m into the
+driving lane.
+**Impact here:** our oracle BEV drew them that way and the B1 lattice planner stalled behind them on route 10791 in
+all 3 b1_dev seeds (RC ≈ 52–54 %); in one smoke run it swerved into the oncoming lane to get round them and was hit.
+Scoring is unaffected (collisions use the physical mesh: B0 has 0 collisions with them in 60 dev route-runs).
+**How we treat it:** fixed in our oracle (D-034, `bev/parked.py`): parked meshes are stationary vehicles with the
+measured model dimensions. Official scoring unchanged.

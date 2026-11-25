@@ -201,6 +201,14 @@ class ModularAgent(AutonomousAgent):
                 "lat_total_ms": lat["total"], "compute_ms": compute_ms, "tick_wall_ms": tick_wall_ms,
                 "budget_overrun": overrun,
                 "n_candidates": traj.info.get("n_candidates", 1), "n_feasible": traj.info.get("n_feasible", 1),
+                # n_feasible counts VERIFIED candidates only; with lazy collision checks (D-033) it is a lower bound
+                "n_unchecked": traj.info.get("n_unchecked", 0),
+                # controller cross-track error to the PLANNED path (rear axle), for margin sizing (D-028 update)
+                "track_err": float(self.controller.debug.get("cte_rear", float("nan"))),
+                # centre distance to the nearest static prop / other road user: selects "near obstacle" ticks for the
+                # track_err check (does the static margin cover tracking error where it matters?)
+                "near_static_m": self._nearest(bev, ego, ("static",)),
+                "near_actor_m": self._nearest(bev, ego, ("vehicle", "pedestrian", "cyclist")),
                 "chosen_kind": traj.info.get("chosen_kind", "route"), "chosen_d": traj.info.get("chosen_d", 0.0),
                 "chosen_cost": traj.info.get("chosen_cost", 0.0), "fallback": int(traj.info.get("fallback", False)),
                 "rejects": json.dumps(traj.info.get("reject_counts", {}), separators=(",", ":")),
@@ -209,6 +217,12 @@ class ModularAgent(AutonomousAgent):
             })
         self._n += 1
         return carla.VehicleControl(steer=ctrl.steer, throttle=ctrl.throttle, brake=ctrl.brake)
+
+    @staticmethod
+    def _nearest(bev: BEV | None, ego: EgoState, kinds: tuple[str, ...]) -> float:
+        """Centre-to-centre distance [m] from the ego to the nearest BEV object of these kinds (NaN if none)."""
+        objs = [o for o in (bev.objects or []) if o.kind in kinds] if bev is not None else []
+        return min((math.hypot(o.x - ego.x, o.y - ego.y) for o in objs), default=float("nan"))
 
     def destroy(self):
         if getattr(self, "ticks", None) is not None:
@@ -252,7 +266,7 @@ class ModularAgent(AutonomousAgent):
             L["id"].append(k.id)
             L["kind"].append(self._kinds.setdefault(k.kind, len(self._kinds)))
             L["d_target"].append(k.d_target)
-            L["feasible"].append(int(k.feasible))
+            L["feasible"].append(2 if k.reason == "unchecked" else int(k.feasible))  # 2 = collision not checked
             L["reason"].append(k.reason)
             L["cost"].append(k.cost if k.feasible else np.inf)
             for name in TERMS:

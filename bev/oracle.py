@@ -4,7 +4,7 @@ Channels (docs/concepts/bev.md, D-024/D-026), ego-centred grid from bev.rasteriz
   0 drivable     driving lanes + junction interiors                    (map_layer, static, tiled)
   1 lane_lines   lane boundaries outside junctions                     (map_layer)
   2 route        the global route as a 1 m wide band                   (from the dense route the agent holds)
-  3 vehicles     other vehicles (not bicycles) + spawned static props  (oriented boxes, exact centre rule)
+  3 vehicles     other vehicles (not bicycles), leaderboard parked cars (D-034), static props (oriented boxes)
   4 pedestrians  walkers + bicycles (min 1 m × 1 m footprint so they never fall between cell centres)
   5 tl_stop      stop lines of RED or YELLOW traffic lights affecting a lane
   6 stop_sign    stop lines of stop signs (the planner owns the stop-then-go memory)
@@ -28,6 +28,8 @@ from srunner.scenariomanager.carla_data_provider import CarlaDataProvider
 
 from bev.channels import CHANNELS
 from bev.map_layer import MapLayer, build_segments
+from bev.parked import parked_half_dims
+from bev.prediction import PredictionConfig, lane_paths
 from bev.rasterize import GridSpec, box_corners, draw_polylines, fill_convex, world_to_grid
 from core.types import BEV, EgoState, Route, SensorFrame, Track
 
@@ -40,11 +42,14 @@ STOP_LINE_DEPTH_M = 1.0
 @dataclass
 class OracleBEVConfig:
     video: bool = False  # write <save_name>_bev.mp4 next to the tick log (bev/viz.py)
+    lane_prediction: bool = True  # D-032: predict moving vehicles along their lanes (False → constant velocity)
+    prediction_horizon_s: float = 5.5  # planner horizon (5 s) + vehicle time buffer (0.5 s)
 
 
 class OracleBEV:
     def __init__(self, cfg: OracleBEVConfig | None = None, spec: GridSpec | None = None):
         self.cfg = cfg or OracleBEVConfig()
+        self._pred_cfg = PredictionConfig()
         self.spec = spec or GridSpec()
         self.route: Route | None = None
         self._map_layer: MapLayer | None = None
@@ -106,14 +111,23 @@ class OracleBEV:
                 kind, ch = "cyclist", 4
             elif tid.startswith("vehicle."):
                 kind, ch = "vehicle", 3
+            elif tid == "static.prop.mesh":  # leaderboard parked car: a stationary VEHICLE (vehicle margin; D-034)
+                kind, ch = "vehicle", 3
+                hl, hw = parked_half_dims(a.attributes.get("mesh_path", ""), hl, hw)
             else:
                 kind, ch = "static", 3
             if ch == 4:
                 hl, hw = max(hl, MIN_PED_HALF), max(hw, MIN_PED_HALF)
             fill_convex(grid[ch], [world_to_grid(box_corners(c.x, c.y, yaw, hl, hw), ex, ey, eyaw, sp)])
             v = a.get_velocity() if kind != "static" else carla.Vector3D()
+            speed = math.hypot(v.x, v.y)
+            paths: tuple = ()
+            if self.cfg.lane_prediction and kind == "vehicle" and speed >= 0.5:
+                br = lane_paths(CarlaDataProvider.get_map(), c.x, c.y, loc.z, yaw, speed,
+                                self.cfg.prediction_horizon_s, self._pred_cfg)
+                paths = tuple(br) if br else ()
             objects.append(Track(id=a.id, x=c.x, y=c.y, vx=v.x, vy=v.y, length=2 * hl, width=2 * hw,
-                                 kind=kind, yaw=yaw))
+                                 kind=kind, yaw=yaw, paths=paths))
 
         red = (carla.TrafficLightState.Red, carla.TrafficLightState.Yellow)
         tl_quads = [q for tl, qs in self._lights if tl.get_state() in red for q in qs]

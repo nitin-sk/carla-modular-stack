@@ -96,6 +96,9 @@ class Track:
     width: float
     kind: str  # "vehicle" | "pedestrian" | "cyclist" | "static"
     yaw: float = 0.0  # [rad] heading (CARLA frame), for oriented-box prediction (D-024)
+    # Lane-following prediction (D-032): branches as (xy (N, 2), cumulative arc length (N,)) starting at the object.
+    # Empty → constant-velocity prediction.
+    paths: tuple = ()
 
 
 # ---- The four fixed interfaces (structural typing: any class with this method fits) ----
