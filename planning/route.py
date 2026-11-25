@@ -141,8 +141,21 @@ def smooth_lane_changes(xy: np.ndarray, v: float, a_lat: float = 1.0, l_min: flo
             sig = u ** 3 * (10 - 15 * u + 6 * u ** 2)
             shift = np.where(np.arange(len(xy)) <= i, sig * w, -(1.0 - sig) * w)
             out += shift[:, None] * nrm
-            info.append({"s": float(centres[k]), "w": w, "L": float(L), "group_s": sk})
+            info.append({"s": float(centres[k]), "w": w, "L": float(L), "group_s": sk, "s0": float(s0)})
     return out, info
+
+
+def lane_change_shift(info: list[dict], s) -> np.ndarray:
+    """Lateral shift [m] that smooth_lane_changes added to the reference at arc length s, relative to the lane
+    the route STARTS in (0 before any change, Σw after all of them). Physical offset from the original route lanes =
+    lane_change_shift(s) + d. Used to judge 'stays in my lane' physically, not against the smoothed reference
+    (D-036 update). s is the smoothed route's arc length; its difference from the raw arc length is ~0.2 m per change."""
+    s = np.asarray(s, dtype=np.float64)
+    q = np.zeros_like(s)
+    for j in info:
+        u = np.clip((s - j["s0"]) / j["L"], 0.0, 1.0)
+        q += j["w"] * u ** 3 * (10 - 15 * u + 6 * u ** 2)
+    return q
 
 
 @dataclass

@@ -29,7 +29,7 @@ from core.types import BEV, EgoState, Route, Track, Trajectory
 from planning.costs import CostWeights
 from planning.frenet import FrenetState, ReferenceLine
 from planning.quintic import Poly, quartic_coefficients, quintic_coefficients
-from planning.route import build_route, smooth_lane_changes
+from planning.route import build_route, lane_change_shift, smooth_lane_changes
 from planning.route_follow import speed_profile
 
 
@@ -198,7 +198,7 @@ class LatticePlanner:
                 k.reason = "unchecked"  # cannot beat `best` whatever its collision status (bound is exact)
                 continue
             if objects:
-                hit, prox = _collision(k, objects, c, ego, fs, self._obj_tmax)
+                hit, prox = _collision(k, objects, c, ego, fs, self._obj_tmax, self.lane_changes)
                 if hit:
                     self._reject(k, "collision")
                     continue
@@ -609,7 +609,7 @@ def _prediction_cutoffs(objects: list[Track], bev: BEV | None, ego: EgoState, t_
 
 
 def _collision(k: Candidate, objects: list[Track], c: LatticeConfig, ego: EgoState, fs: FrenetState,
-               tmax: dict[int, float] | None = None) -> tuple[bool, float]:
+               tmax: dict[int, float] | None = None, lane_changes: list[dict] | None = None) -> tuple[bool, float]:
     """Time-indexed check: ego and each object = N_CIRCLES circles along their length, objects moved at constant
     velocity (held where they leave the road). Returns (collides, proximity score). Objects BEHIND the ego are ignored
     for candidates that keep their lane (they must avoid us), but not for lateral moves (a lane change can cut
@@ -627,7 +627,16 @@ def _collision(k: Candidate, objects: list[Track], c: LatticeConfig, ego: EgoSta
     ex = xy[:, None, 0] + np.cos(yaw)[:, None] * off  # (T, N)
     ey = xy[:, None, 1] + np.sin(yaw)[:, None] * off
     r_e = math.hypot(c.ego_half_length / N_CIRCLES, c.ego_half_width)
-    keeps_lane = abs(k.d_target - fs.d) < 1.0
+    # "keeps its lane" is judged PHYSICALLY: offset from the original route lanes = D-036 reference shift + d. With a
+    # route lane change in the (smoothed) reference, a d = 0 candidate crosses into the next lane, and skipping rear
+    # objects then ignored a faster car closing from behind in the target lane (smoke 7: 26023, 36792 collisions;
+    # tests/test_rear_filter_lane_change.py). Without lane changes this is |d(t) − d0| < 1 over the path, i.e. the
+    # old |d_target − d0| < 1 for these monotone lateral profiles.
+    if lane_changes:
+        phys = lane_change_shift(lane_changes, k.s_t) + k.d_t
+        keeps_lane = float(np.max(np.abs(phys - (float(lane_change_shift(lane_changes, fs.s)) + fs.d)))) < 1.0
+    else:
+        keeps_lane = abs(k.d_target - fs.d) < 1.0
     cy, sy = math.cos(ego.yaw), math.sin(ego.yaw)
     xmin, xmax = float(k.xy[:, 0].min()), float(k.xy[:, 0].max())
     ymin, ymax = float(k.xy[:, 1].min()), float(k.xy[:, 1].max())
