@@ -389,8 +389,8 @@ Dev DS per seed: 57.27 / 52.91 / 55.03 vs 57.27 / 52.91 / 55.57 (mean −0.18 DS
 **Measured (dev20, 3 seeds, PRIVILEGED, bench2drive220 route file):**
 | Run | DS (official) | DS_lb2 (non-official) | SR % | RC % |
 |---|---|---|---|---|
-| B0 `b0_dev_v2` | 55.25 ± 2.19 | 42.49 ± 1.53 | (see its summary.md) | 91.0 |
-| B1 v0 `b1_dev` | 40.82 ± 1.29 | 10.40 ± 0.34 | | 43.5 |
+| B0 `b0_dev_v2` | 55.25 ± 2.19 | 42.49 ± 1.53 | 23.3 ± 2.9 | 91.0 |
+| B1 v0 `b1_dev` | 40.82 ± 1.29 | 10.40 ± 0.34 | 20.0 ± 0.0 | 43.5 |
 | B1 v2 `b1_dev_v2` | 54.79 ± 2.09 | 14.39 ± 1.07 | 30.0 ± 5.0 | 59.2 |
 - v0 → v2 big gains: 26370 6.6 → 86.7, 26828 17.5 → 100, 25134 54.8 → 88.1, 34436 0 → 29.6, 11658 2.8 → 32.5, 334 13.5 → 39.1. Drops: 10791 52.9 → 47.2 (seed 2 blocked: 36), 26872 39.3 → 33.2.
 - Statuses v2: 23 completed, 32 TickRuntime (stalled until the route timeout), 5 Agent-got-blocked. Infractions over 60 route-runs: 3 vehicle collisions (v0: 3), 0 with a `static.prop.mesh` parked car (D-034 check; collision records do name the actor type), 3 red lights (v0: 0), 2 outside-route-lanes, 3 yield-to-emergency.
