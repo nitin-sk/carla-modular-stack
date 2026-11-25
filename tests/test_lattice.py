@@ -219,3 +219,16 @@ def test_prediction_stops_where_the_road_ends():
 def test_prediction_still_crosses_when_the_roads_connect():
     tr = _side_road_case(connects=True)
     assert tr.info["reject_counts"].get("collision", 0) > 0
+
+
+def test_passing_an_oncoming_car_on_narrow_3_m_lanes_is_not_a_collision():
+    """Town07-like two-lane road, 3.0 m lanes. With 3 circles per body the inflated widths + 0.4 m margin needed
+    ≈ 3.0 m between centrelines, so every oncoming car "collided" and the car stalled (B1 smoke 4, route 334)."""
+    ego = ego_at(20.0, 8.0)
+    oncoming = Track(id=3, x=60.0, y=-3.0, vx=-8.0, vy=0.0, length=4.6, width=2.0, kind="vehicle", yaw=math.pi)
+    p = LatticePlanner(LatticeConfig())
+    tr = p.plan(make_bev(ego, objects=[oncoming], left_oncoming=True), ego, ROUTE)
+    keep = [k for k in p.last if k.kind == "keep" and k.d_target == 0.0]
+    assert any(k.feasible for k in keep)
+    # it keeps driving in its lane; a small nudge away from the oncoming car (proximity cost) is fine
+    assert tr.info["chosen_kind"] in ("keep", "follow") and abs(tr.info["chosen_d"]) <= 0.5

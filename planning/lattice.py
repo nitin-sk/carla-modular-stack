@@ -513,6 +513,13 @@ def _oncoming_fraction(bev: BEV | None, ego: EgoState, pts: np.ndarray) -> float
     return float(np.mean(drv & ~same))
 
 
+# Bodies as N circles along their length, centres at ±(2i+1)/N of the half-length, radius √((L/2N)² + (W/2)²).
+# 3 circles over-stated the half-width by ≈0.27 m per car, so with the 0.4 m margin two cars in opposite lanes needed
+# ≈3.0 m between centrelines and every oncoming car on Town07's narrow lanes "collided" (B1 smoke 4, route 334).
+N_CIRCLES = 4
+CIRCLE_OFFSETS = (2 * np.arange(N_CIRCLES) + 1 - N_CIRCLES) / N_CIRCLES  # (−3/4, −1/4, 1/4, 3/4)
+
+
 def _prediction_cutoffs(objects: list[Track], bev: BEV | None, ego: EgoState, t_max: float) -> dict[int, float]:
     """Constant-velocity prediction, truncated where it leaves the road: for each vehicle, the first time its
     extrapolated centre lands on a NON-drivable cell inside the grid; it is held there afterwards. Why: at junctions,
@@ -540,20 +547,23 @@ def _prediction_cutoffs(objects: list[Track], bev: BEV | None, ego: EgoState, t_
 
 def _collision(k: Candidate, objects: list[Track], c: LatticeConfig, ego: EgoState, fs: FrenetState,
                tmax: dict[int, float] | None = None) -> tuple[bool, float]:
-    """Time-indexed check: ego = 3 circles along its length; each object = 3 circles along its length, moved at
-    constant velocity. Returns (collides, proximity score). Objects BEHIND the ego are ignored for candidates that
-    keep their lane (they must avoid us), but not for lateral moves (a lane change can cut someone off)."""
-    t = k.t
+    """Time-indexed check: ego and each object = N_CIRCLES circles along their length, objects moved at constant
+    velocity (held where they leave the road). Returns (collides, proximity score). Objects BEHIND the ego are ignored
+    for candidates that keep their lane (they must avoid us), but not for lateral moves (a lane change can cut
+    someone off). Checked every 2nd time sample (0.2 s): the ±buffer steps (0.25 s) cover the gaps."""
+    sel = slice(None, None, 2)
+    t = k.t[sel]
     # ego pose along the candidate
     seg = np.diff(k.xy, axis=0)
     yaw = np.r_[np.arctan2(seg[:, 1], seg[:, 0]), 0.0]
     moving = np.r_[np.hypot(seg[:, 0], seg[:, 1]) > 0.05, False]
     yaw = np.where(moving, yaw, ego.yaw)
     yaw = _ffill(yaw, moving, ego.yaw)
-    off = np.array([-2 / 3, 0.0, 2 / 3]) * c.ego_half_length
-    ex = k.xy[:, None, 0] + np.cos(yaw)[:, None] * off  # (T, 3)
-    ey = k.xy[:, None, 1] + np.sin(yaw)[:, None] * off
-    r_e = math.hypot(c.ego_half_length / 3, c.ego_half_width)
+    off = CIRCLE_OFFSETS * c.ego_half_length
+    xy, yaw = k.xy[sel], yaw[sel]
+    ex = xy[:, None, 0] + np.cos(yaw)[:, None] * off  # (T, N)
+    ey = xy[:, None, 1] + np.sin(yaw)[:, None] * off
+    r_e = math.hypot(c.ego_half_length / N_CIRCLES, c.ego_half_width)
     keeps_lane = abs(k.d_target - fs.d) < 1.0
     cy, sy = math.cos(ego.yaw), math.sin(ego.yaw)
     xmin, xmax = float(k.xy[:, 0].min()), float(k.xy[:, 0].max())
@@ -571,8 +581,8 @@ def _collision(k: Candidate, objects: list[Track], c: LatticeConfig, ego: EgoSta
         oxe, oye = (o.x, o.x + o.vx * t_hi), (o.y, o.y + o.vy * t_hi)
         if (min(oxe) - 8 > xmax or max(oxe) + 8 < xmin or min(oye) - 8 > ymax or max(oye) + 8 < ymin):
             continue
-        ooff = np.array([-2 / 3, 0.0, 2 / 3]) * (o.length / 2)
-        r_o = math.hypot(o.length / 6, o.width / 2)
+        ooff = CIRCLE_OFFSETS * (o.length / 2)
+        r_o = math.hypot(o.length / (2 * N_CIRCLES), o.width / 2)
         tt = np.maximum(t[:, None] + np.arange(-buf, buf + 1e-9, 0.25)[None, :], 0.0)  # (T, B)
         if tmax and o.id in tmax:
             tt = np.minimum(tt, tmax[o.id])  # held where the prediction leaves the road
