@@ -1,4 +1,5 @@
 # B2: B1 with the controller swapped (pure pursuit + PID → linearised kinematic-bicycle MPC). Question: value of MPC.
+# Also the D-041 longitudinal stop fix (ablation without it: configs/b2_mpc_only.yaml).
 # Everything else is identical to configs/b1.yaml. Every value here is a starting point; changes go in docs/DECISIONS.md.
 name: b2
 seed: 0
@@ -45,6 +46,9 @@ controller:
     # low-level speed PID: identical to B1's
     pid: {kp: 0.25, ki: 0.05, kd: 0.02, i_limit: 0.3}
     throttle_max: 0.75
+    # D-041: longitudinal stop fix (no throttle while a stop is commanded; drops the positive integral)
+    no_throttle_when_stopping: true
+    stop_brake_min: 0.2
 
 vehicle_fallback:
   wheelbase: 2.9

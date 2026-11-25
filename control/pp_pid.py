@@ -37,6 +37,11 @@ class PPPIDConfig:
     stop_speed: float = 0.3  # [m/s] below this with target ≈ 0: hold the brake
     hold_brake: float = 0.6
     dt: float = 0.05  # [s] simulation step
+    # D-041 (B2): when a stop is commanded (v_target < 0.05) while still rolling, never throttle: drop any positive
+    # integral (wound up during a slow approach, it outweighed the small negative P term: D-038's creep) and brake
+    # at least stop_brake_min. Off by default so B0/B1 stay byte-identical.
+    no_throttle_when_stopping: bool = False
+    stop_brake_min: float = 0.2
 
     def __post_init__(self):
         if isinstance(self.pid, dict):  # from YAML
@@ -56,6 +61,10 @@ class LongitudinalPID:
         if v_target < 0.05 and abs(speed) < c.stop_speed:
             self.pid.reset()  # standing still on purpose: don't let the integrator wind up
             return 0.0, c.hold_brake
+        if c.no_throttle_when_stopping and v_target < 0.05:
+            self.pid._i = min(self.pid._i, 0.0)
+            u = self.pid.step(v_target, speed, c.dt)
+            return 0.0, float(min(max(c.brake_gain * -u, c.stop_brake_min), 1.0))
         u = self.pid.step(v_target, speed, c.dt)
         if u >= 0.0:
             return min(u, c.throttle_max), 0.0

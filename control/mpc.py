@@ -56,6 +56,9 @@ class MPCConfig:
     pid: PIDConfig = field(default_factory=lambda: PIDConfig(kp=0.25, ki=0.05, kd=0.02, i_limit=0.3))
     throttle_max: float = 0.75
     sim_dt: float = 0.05
+    # D-041: B2's longitudinal stop fix (see PPPIDConfig); false = B1's PID exactly (ablation B2a)
+    no_throttle_when_stopping: bool = False
+    stop_brake_min: float = 0.2
 
     def __post_init__(self):
         if isinstance(self.pid, dict):
@@ -68,7 +71,9 @@ class MPCController:
     def __init__(self, cfg: MPCConfig, geom: VehicleGeometry):
         self.cfg = cfg
         self.geom = geom
-        self._lon = LongitudinalPID(PPPIDConfig(pid=cfg.pid, throttle_max=cfg.throttle_max, dt=cfg.sim_dt))
+        self._lon = LongitudinalPID(PPPIDConfig(pid=cfg.pid, throttle_max=cfg.throttle_max, dt=cfg.sim_dt,
+                                             no_throttle_when_stopping=cfg.no_throttle_when_stopping,
+                                             stop_brake_min=cfg.stop_brake_min))
         self._delta_prev = 0.0
         self._a_prev = 0.0
         self.debug: dict[str, float] = {}
