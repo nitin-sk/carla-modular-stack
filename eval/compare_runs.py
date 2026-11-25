@@ -60,10 +60,15 @@ def main() -> int:
     ap.add_argument("--out")
     a = ap.parse_args()
     runs = {Path(r).name: run_table(Path(r)) for r in a.runs}
+    from eval.aggregate_seeds import read_route_files
+    files = {Path(r).name: read_route_files(Path(r)) for r in a.runs}
+    if len({tuple(f) for f in files.values()}) != 1 or len(next(iter(files.values()))) != 1:
+        sys.exit(f"refusing to compare runs on different / mixed route files (D-019: compare like with like): {files}")
     meta = {r.id: r for r in load_routes()}
     rids = sorted({rid for t in runs.values() for s in t.values() for rid in s}, key=int)
     names = list(runs)
-    L = ["| Route | Town | Scenario | " + " | ".join(f"{n} DS (RC) [min-spd n<100, mean%]" for n in names) + " |",
+    L = [f"Route file: `{next(iter(files.values()))[0]}` (all runs); per-route cells: mean over seeds, then per-seed DS", "",
+         "| Route | Town | Scenario | " + " | ".join(f"{n} DS (RC) [min-spd n<100, mean%]" for n in names) + " |",
          "|---|---|---|" + "---|" * len(names)]
     for rid in rids:
         cells = []
