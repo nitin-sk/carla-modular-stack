@@ -224,3 +224,89 @@ the check find?
 - Why it matters: comparing a stack whose steering is silently overridden to one whose isn't would
   not be like-with-like.
 </details>
+
+## Phase 2: Oracle BEV + lattice planner + MPC
+
+### Q2.1 A better controller, a worse score
+B2 swapped pure pursuit for an MPC (lateral only). Tracking error p95 halved (0.061 → 0.032 m) and lateral
+jerk halved, yet Driving Score fell from 64.6 to 57.1. How can both be true, and what does it tell you about
+evaluating a component inside a closed loop?
+
+<details><summary>Model answer</summary>
+
+- The MPC tracks **the trajectory it is given** better. DS measures whether the whole system gets through the
+  route. 73 % of the loss came from two routes (23469, 26370) that timed out on all 3 seeds: the car stopped
+  close behind a stopped vehicle, every lattice candidate failed the collision check, and the emergency
+  fallback held until the 4 000-tick limit.
+- On 26370 the MPC car drifted to +0.36 m off the route centre (B1: +0.07 m) while matching its own plan to
+  ~0.01 m. That offset changed which overtake candidates were collision-free. Hypothesis (untested): the
+  planner replans from the measured offset, and a tight tracker never pulls the car back toward the centre at low speed.
+- Lesson: a component metric (tracking error) can improve while the system metric gets worse, because the
+  modules interact. Report both, and read the failing route-runs before trusting an aggregate.
+  (D-046.)
+</details>
+
+### Q2.2 Three bugs in one controller swap
+Before B2 could be judged, it was 1.3–2× slower than B1 on the same routes. Name the three causes found
+(D-043, D-044, D-045) and the ablation that isolated the last one.
+
+<details><summary>Model answer</summary>
+
+- **D-043:** the MPC marched its speed reference along the path from the rear axle. At 0.3 m/s it never got
+  past the car's own bonnet within the 2 s horizon, so it saw a flat profile and crawled at ~0.9 m/s. Fix:
+  index the reference by **time** from the plan.
+- **D-044:** the speed PID tracked the MPC's own planned speed. The acceleration-rate cost made that lag, so
+  from standstill the throttle stayed below CARLA's breakaway. Fix: the PID tracks the plan 0.5 s ahead,
+  the same target as B1. This also made B2 a lateral-only change.
+- **D-045:** one line zeroed the target whenever the plan's speed at 0.2 s was ≤ 0.05, even if it then
+  accelerated. That's 155 standstill ticks in smoke 3. **Ablation:** running `mpc_only` (no stop fix) on the
+  same 8 routes was also slow, which ruled out the stop fix. The logs showed the same pace as B1 on most of
+  each route, which ruled out steering. What remained was the gate.
+- A unit test reproduces each bug and failed before its fix.
+</details>
+
+### Q2.3 Where do you stop at a red light?
+B1 v3 still got red-light infractions although the car stopped "at the light". Why, and how was it fixed?
+
+<details><summary>Model answer</summary>
+
+- The evaluator's `RunningRedLightTest` uses its own stop line, built from the light's trigger-volume
+  waypoints advanced to the junction. On 11658 that line is **3 m beyond** `tl.get_stop_waypoints()`. The
+  infraction fires when the car's tail segment crosses that line while the light is red. So *where* you
+  wait, and any creep while waiting, matters (D-038).
+- Measured: B1 v4 rested +0.9 m past its own stop point on 11658. That's PID creep: 1 632 ticks where the
+  planner said stop but the PID still throttled. The B2 stop fix (no throttle when the target is ~0, minimum
+  brake 0.2) gives 0 creep ticks and 9 stops with max overshoot 0.00 m.
+- Measurement pitfall: my own overshoot metric first reported +3.9 m on 34183. That was a light the car had
+  already passed on green. No infraction; the definition was fixed with a test.
+</details>
+
+### Q2.4 The 50 ms budget
+The acceptance criterion says planner + MPC must fit in the 50 ms tick. Stack p95 is 60–65 ms. Did the
+phase fail, and why is it acceptable to proceed?
+
+<details><summary>Model answer</summary>
+
+- Measured (dev20 × 3 seeds): BEV p50/p95 ≈ 10/17 ms; planner ≈ 19–23/43–49 ms; MPC 2.5/3.4 ms (pure pursuit
+  0.1 ms); stack p95 63.5 (B1), 64.8 (`mpc_only`), 60.2 ms (`b2`). 12–20 % of ticks exceed 50 ms. So the
+  criterion is **not met**. The MPC isn't the problem; the lattice's collision checks are, worst when every
+  candidate collides (stalls).
+- Why proceed: CARLA runs synchronously, so a slow tick doesn't change what the simulator sees. D-031 tested
+  this directly: B0 with an added 65 ms per tick changed 0 of 60 route-runs. The deviation is documented, not hidden.
+- What would fix it on a real car: lazy/batched checks are already in (D-033). Next steps are a C++
+  collision checker (Section 7) or fewer candidates in stalls.
+</details>
+
+### Q2.5 Tuning set vs held-out
+All B1/B2 numbers so far come from the 20 dev routes that were also used to fix bugs. Why does that matter,
+and what is the plan?
+
+<details><summary>Model answer</summary>
+
+- Every fix (D-036…D-040, D-043…D-045) was chosen by looking at dev routes. The dev scores are therefore
+  optimistic **tuning-set** numbers, like training accuracy (D-039).
+- A single route can swing DS by ~35 points (25134: 1 m difference in where the car stopped). With 20 routes,
+  2–3 routes can dominate a comparison (D-046: two routes = 73 % of B1 → B2).
+- Plan: after B3 is frozen, run B0–B3 on the 200 held-out routes of `bench2drive_0.0.4_val.xml` and report
+  those as the headline. Compare with published baselines only on the same route file with the PRIVILEGED label (D-015/D-016).
+</details>
