@@ -46,7 +46,7 @@ def test_mpc_effective_speed_preview_matches_pure_pursuit_not_double(v0, objects
     ego = EgoState(x=10.0, y=0.0, yaw=0.0, speed=v0, t=0.0, speed_limit=8.33)
     tr = LatticePlanner(LatticeConfig()).plan(_bev(objects), ego, ROUTE)
     tp, vp = np.asarray(tr.info["t_plan"]), np.asarray(tr.info["v_plan"])
-    pp, mpc = PurePursuitPID(PPPIDConfig(), GEOM), MPCController(MPCConfig(), GEOM)
+    pp, mpc = PurePursuitPID(PPPIDConfig(), GEOM), MPCController(MPCConfig(pid_target="mpc"), GEOM)
     pp.step(tr, ego)
     mpc.step(tr, ego)
     tau_pp, tau_mpc = _tau(pp.debug["v_target"], tp, vp), _tau(mpc.debug["v_target"], tp, vp)
@@ -61,7 +61,7 @@ def test_mpc_asks_for_the_plans_acceleration_at_low_speed(v0):
     move away from the current speed about as much as pure pursuit's does (same plan)."""
     ego = EgoState(x=10.0, y=0.0, yaw=0.0, speed=v0, t=0.0, speed_limit=8.33)
     tr = LatticePlanner(LatticeConfig()).plan(_bev([]), ego, ROUTE)
-    pp, mpc = PurePursuitPID(PPPIDConfig(), GEOM), MPCController(MPCConfig(), GEOM)
+    pp, mpc = PurePursuitPID(PPPIDConfig(), GEOM), MPCController(MPCConfig(pid_target="mpc"), GEOM)
     pp.step(tr, ego)
     mpc.step(tr, ego)
     tp, vp = np.asarray(tr.info["t_plan"]), np.asarray(tr.info["v_plan"])
@@ -74,3 +74,18 @@ def test_mpc_asks_for_the_plans_acceleration_at_low_speed(v0):
     assert gain_pp > 0.3
     # first tick from a_prev = 0: the acceleration-rate cost smooths the MPC's own speed (measured 0.62–0.77 × PP at 0.3–5 m/s)
     assert gain_mpc >= 0.6 * gain_pp, (gain_mpc, gain_pp)
+
+
+@pytest.mark.parametrize("v0,objects", CASES + [(0.1, []), (0.9, [])])
+def test_mpc_pid_target_is_the_plan_half_a_second_ahead_like_pure_pursuit(v0, objects):
+    """D-044: with pid_target = "reference" the MPC hands its PID the same speed B1's pure pursuit does (the plan
+    0.5 s ahead), so B1 → B2 changes steering, not the longitudinal target. b2smoke2: the MPC's own lagging speed
+    kept the throttle below CARLA's breakaway from standstill."""
+    ego = EgoState(x=10.0, y=0.0, yaw=0.0, speed=v0, t=0.0, speed_limit=8.33)
+    tr = LatticePlanner(LatticeConfig()).plan(_bev(objects), ego, ROUTE)
+    pp, mpc = PurePursuitPID(PPPIDConfig(), GEOM), MPCController(MPCConfig(), GEOM)
+    pp.step(tr, ego)
+    mpc.step(tr, ego)
+    tp, vp = np.asarray(tr.info["t_plan"]), np.asarray(tr.info["v_plan"])
+    assert mpc.debug["v_target"] == pytest.approx(float(np.interp(0.5, tp, vp)), abs=1e-6)
+    assert mpc.debug["v_target"] == pytest.approx(pp.debug["v_target"], abs=0.05)

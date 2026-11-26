@@ -66,6 +66,11 @@ class MPCConfig:
     # steps (0.3 s) ahead, so the reference is shifted by the remaining 0.2 s. Without a plan: the old march.
     plan_time_reference: bool = True
     plan_time_offset_s: float = 0.2
+    # D-044: what the speed PID tracks. "reference" = the reference speed at step speed_preview (with D-043 exactly
+    # the plan's speed 0.5 s ahead, the same target B1's pure pursuit gives its PID): the MPC steers, the PID handles
+    # speed. "mpc" = the MPC's own planned speed there (D-029); its acceleration-rate cost made that target lag the
+    # plan, and from standstill the throttle stayed below CARLA's breakaway (b2smoke2: 2× the ticks per route).
+    pid_target: str = "reference"
 
     def __post_init__(self):
         if isinstance(self.pid, dict):
@@ -216,6 +221,10 @@ class MPCController:
             delta, a_cmd, v_plan = self._delta_prev, 0.0, float(v_ref[min(c.speed_preview, N)])
         self._delta_prev, self._a_prev = delta, a_cmd
         steer = float(np.clip(delta / g.max_steer, -1.0, 1.0))
+        if c.pid_target == "reference":
+            v_plan = float(v_ref[min(c.speed_preview, N)])
+        elif c.pid_target != "mpc":
+            raise ValueError(f"pid_target must be 'reference' or 'mpc', not {c.pid_target!r}")
         v_target = max(float(v_plan), 0.0) if float(v_ref[0]) > 0.05 else 0.0
         throttle, brake = self._lon(v_target, ego.speed)
         self.debug = {"v_target": v_target, "lookahead": float("nan"), "delta": delta, "a_cmd": a_cmd,
