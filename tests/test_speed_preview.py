@@ -19,7 +19,7 @@ from control.mpc import MPCConfig, MPCController
 from control.pp_pid import PPPIDConfig, PurePursuitPID, VehicleGeometry
 from core.types import BEV, EgoState, Track
 from planning.lattice import LatticeConfig, LatticePlanner
-from planning.route import build_route
+from planning.route import build_route, project
 
 GEOM = VehicleGeometry(wheelbase=2.86, rear_offset=-1.38, max_steer=math.radians(70))  # measured (Phase 1, D-011)
 ROUTE = build_route(np.column_stack([np.arange(0.0, 400.5), np.zeros(401)]), step=1.0)
@@ -51,4 +51,26 @@ def test_mpc_effective_speed_preview_matches_pure_pursuit_not_double(v0, objects
     mpc.step(tr, ego)
     tau_pp, tau_mpc = _tau(pp.debug["v_target"], tp, vp), _tau(mpc.debug["v_target"], tp, vp)
     assert tau_pp == pytest.approx(0.5, abs=0.02)
-    assert 0.25 <= tau_mpc <= 0.6, tau_mpc  # measured 0.32–0.43 s; a double preview would be ≈ 0.8 s
+    assert 0.25 <= tau_mpc <= 0.6, tau_mpc  # measured 0.38–0.46 s (D-043); a double preview would be ≈ 0.8 s
+
+
+@pytest.mark.parametrize("v0", [0.3, 0.9, 2.0])
+def test_mpc_asks_for_the_plans_acceleration_at_low_speed(v0):
+    """b2smoke1 (D-043): at low speed the MPC's path-marched reference never got past the car's centre within its 2 s
+    horizon, so it saw a flat speed profile and the car crawled at ~0.9 m/s for whole routes. Its PID target must
+    move away from the current speed about as much as pure pursuit's does (same plan)."""
+    ego = EgoState(x=10.0, y=0.0, yaw=0.0, speed=v0, t=0.0, speed_limit=8.33)
+    tr = LatticePlanner(LatticeConfig()).plan(_bev([]), ego, ROUTE)
+    pp, mpc = PurePursuitPID(PPPIDConfig(), GEOM), MPCController(MPCConfig(), GEOM)
+    pp.step(tr, ego)
+    mpc.step(tr, ego)
+    tp, vp = np.asarray(tr.info["t_plan"]), np.asarray(tr.info["v_plan"])
+    s0 = project(tr.xy, tr.s, (ego.x + GEOM.rear_offset, ego.y)).s
+    _, v_ref, _, _ = mpc._reference(tr, s0, v0)
+    # the reference follows the plan in time: step 3 (0.3 s) + offset 0.2 s = the plan at 0.5 s, like pure pursuit
+    assert v_ref[3] == pytest.approx(float(np.interp(0.5, tp, vp)), abs=1e-6)
+    assert v_ref[-1] > v_ref[0] + 1.0  # not flat (b2smoke1: flat at 0.64 m/s over the whole horizon at 0.3 m/s)
+    gain_pp, gain_mpc = pp.debug["v_target"] - v0, mpc.debug["v_target"] - v0
+    assert gain_pp > 0.3
+    # first tick from a_prev = 0: the acceleration-rate cost smooths the MPC's own speed (measured 0.62–0.77 × PP at 0.3–5 m/s)
+    assert gain_mpc >= 0.6 * gain_pp, (gain_mpc, gain_pp)

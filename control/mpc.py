@@ -59,6 +59,13 @@ class MPCConfig:
     # D-041: B2's longitudinal stop fix (see PPPIDConfig); false = B1's PID exactly (ablation B2a)
     no_throttle_when_stopping: bool = False
     stop_brake_min: float = 0.2
+    # D-043: speed reference indexed by TIME from the planner's plan (traj.info t_plan / v_plan) instead of marching
+    # along the path at the reference's own speed. The march started at the rear axle and, at low speed, never got
+    # past the car's centre in 2 s, so the MPC saw a flat speed profile and the car crawled (b2smoke1). Offset: B1's
+    # pure pursuit tracks the plan 0.5 s ahead (lattice preview_s); the PID here gets the MPC's speed speed_preview
+    # steps (0.3 s) ahead, so the reference is shifted by the remaining 0.2 s. Without a plan: the old march.
+    plan_time_reference: bool = True
+    plan_time_offset_s: float = 0.2
 
     def __post_init__(self):
         if isinstance(self.pid, dict):
@@ -84,10 +91,20 @@ class MPCController:
         xy, s = traj.xy, traj.s
         heading = np.unwrap(np.arctan2(np.gradient(xy[:, 1], s), np.gradient(xy[:, 0], s)))
         kappa = np.gradient(heading, s)
-        # positions along the path where the reference will be at each step, moving at the planned speed
         sk = np.empty(c.horizon + 1)
-        vk = np.empty(c.horizon + 1)
         sk[0] = s0
+        info = traj.info or {}
+        if c.plan_time_reference and "t_plan" in info and "v_plan" in info:
+            # time-indexed: where the plan puts the car at t = k·dt (moving at the plan's own speed, no preview), and
+            # the plan's speed plan_time_offset_s later (see MPCConfig)
+            tk = np.arange(c.horizon + 1) * c.dt
+            tp, vp = np.asarray(info["t_plan"], float), np.maximum(np.asarray(info["v_plan"], float), 0.0)
+            vk = np.interp(tk + c.plan_time_offset_s, tp, vp)
+            v_pos = np.interp(tk, tp, vp)
+            sk[1:] = s0 + np.cumsum(v_pos[:-1] * c.dt)
+            return sk, vk, np.interp(sk, s, kappa), np.interp(sk, s, heading)
+        # fallback (trajectory without a time-parametrised plan): march along the path at the planned speed
+        vk = np.empty(c.horizon + 1)
         for k in range(c.horizon + 1):
             vk[k] = float(np.interp(sk[k], s, traj.v))
             if k < c.horizon:
