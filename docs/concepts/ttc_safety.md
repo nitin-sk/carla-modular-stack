@@ -112,6 +112,10 @@ distance and reacts, so this table is the safety layer's behaviour on its own, n
    too gentle a profile, tick after tick. Fixed by (a): predict braking vehicles with constant acceleration, but only
    when they are clearly braking (< −1 m/s²), so steady or accelerating leads are predicted exactly as before
    (tested). Not by an RSS floor, which would fire whenever we follow closer than 22.9 m at 50 km/h.
+   **Then (a) caused its own false alarms** (smoke 2): crossing-flow cars whose speed dips −3.4 m/s² for 0.25 s and
+   recovers looked like braking. Fix (a, ii): CA only for the in-lane lead, threshold −3.5 m/s². Trade-off: a gentle
+   brake and a dip look the same for the first 0.25 s, so a lead braking at −3 m/s² is CV again (crash onset 15.0 m
+   at 13.9 m/s, as before (a)); requiring persistence instead would cost 3 m of onset at −8 m/s².
 5. **A slow-down-only layer cannot prevent a rear-end.** 36792 (smoke 1): it yielded to four merging cars, then a
    fifth merged in *behind* us and hit us. Once within 1.75 m laterally it counts as a follower and is ignored. Even
    when it was flagged, braking only made contact earlier.

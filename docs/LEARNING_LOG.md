@@ -57,3 +57,10 @@
 - **Open:** 36792 rear-end after a merge (design limit); tracker items for B4 (noisy 2nd-hit velocity, lane paths, acceleration state).
 - **Next:** smoke 2 for Nitin's review; then the B3 dev run on his go-ahead.
 - **Smoke 2 (same session):** DS identical to smoke 1; override events 6 → 35, mostly 0.5 s holds at standstill: crossing/adjacent cars whose speed dips for 0.25 s (−2 to −3.4 m/s²) without braking trip the constant-acceleration prediction. Open question for Nitin: restrict (a) to the in-lane lead and/or require persistence.
+
+## 2026-11-26 (3): D-048 update (a, ii) and smoke 3
+- **Built:** constant-acceleration prediction for the in-lane lead only (same selection as the lead-gap column); dip-replay false-alarm test; threshold −3.5 m/s² (smallest passing condition); `lead_accel` log column; 247 tests.
+- **Ran:** option scan in the 1-D loop (persistence needs 6 ticks and costs 3.0 / 2.0 m of crash onset; threshold −3.5 keeps 3.0 / 2.0 m); smoke 3: DS identical to smoke 1, 8 override events (9.6 / km), no new stalls.
+- **Learned:** in its first 0.25 s a real gentle brake looks exactly like the scenario-controller dip; any filter that rejects the dip either waits (costs onset) or ignores gentle braking (−3 m/s² onset back to 15.0 m). Real lead_accel estimates span −1 to −25 m/s².
+- **Open:** accept −3.5 for the B3 freeze? (question for Nitin in D-048.)
+- **Next:** on Nitin's answer, freeze B3 and run the B3 dev run (dev20 × 3 seeds, b1_dev_v4 settings).
