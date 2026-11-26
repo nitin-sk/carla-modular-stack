@@ -80,3 +80,20 @@ def test_rejects_bad_sampling():
         signals([0.0, 0.05, 0.05, 0.1], [1, 1, 1, 1], [0, 0, 0, 0])
     with pytest.raises(ValueError):
         signals(np.r_[np.arange(0, 1, 0.05), np.arange(1, 2, 0.1)], np.ones(30), np.zeros(30))
+
+
+def test_moving_only_p95_is_not_diluted_by_standstill():
+    # 60 % of the log standing still, then a circle at 10 m/s, R = 50 m (a_lat = 2.0 m/s²). The whole-route p95 of
+    # |a_lat| depends on how long the car stood; the moving-only p95 doesn't (D-020 update).
+    dt = 0.05
+    t = np.arange(0.0, 50.0 + 1e-9, dt)
+    moving = t >= 30.0
+    v = np.where(moving, 10.0, 0.0)
+    v = np.convolve(v, np.ones(41) / 41, mode="same")  # a smooth 2 s pull-away, not a step
+    v[-20:] = 10.0
+    yaw = np.cumsum(v / 50.0 * dt)
+    s = summary(t, v, yaw)
+    assert s["moving_fraction"] == pytest.approx(0.41, abs=0.03)
+    assert s["p95_moving_abs_a_lat"] == pytest.approx(2.0, abs=0.01)
+    longer_stop = summary(np.arange(0.0, 80.0 + 1e-9, dt), np.r_[np.zeros(600), v], np.r_[np.zeros(600), yaw])
+    assert longer_stop["p95_moving_abs_a_lat"] == pytest.approx(s["p95_moving_abs_a_lat"], abs=1e-6)

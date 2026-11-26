@@ -19,8 +19,13 @@ Differentiation: Savitzky–Golay derivative filter (local cubic least-squares f
 0.55 s = 11 samples at 20 Hz). It returns the EXACT derivatives of any polynomial up to the fit order,
 which is what the unit tests use, while damping the noise that plain finite differences blow up twice.
 
-Summaries per route: p95 and max of |a_lat|, |j_lon|, |j_lat| (+ max |a_lon|). p95 is the headline: one-frame
-collision impulses dominate max values, so max is reported for completeness, not as a comfort score.
+Summaries per route: p95 and max of |a_lat|, |j_lon|, |j_lat| (+ max |a_lon|). One-frame collision impulses dominate
+max values, so max is reported for completeness, not as a comfort score.
+
+HEADLINE for comparing configs (D-020 update): `p95_moving_*`, the p95 over samples with speed > MOVING_SPEED
+(1 m/s). The whole-route p95 counts standstill samples (≈ 0 jerk), so a config that stalls more looks more
+comfortable (B1 stalls far more than B0). Derivatives are still taken on the full, gap-free signal; only the
+percentile is restricted. The whole-route p95 is kept alongside for continuity.
 """
 
 from __future__ import annotations
@@ -32,6 +37,7 @@ import numpy as np
 from scipy.signal import savgol_filter
 
 DEFAULT_WINDOW_S = 0.55
+MOVING_SPEED = 1.0  # [m/s] samples above this count as 'moving' for the headline p95 (D-020 update)
 POLYORDER = 3
 
 
@@ -74,8 +80,16 @@ def summary(t, speed, yaw, window_s: float = DEFAULT_WINDOW_S) -> dict[str, floa
     def p95(x):
         return float(np.percentile(np.abs(x), 95))
 
+    moving = np.asarray(speed, dtype=float) > MOVING_SPEED
+
+    def p95_moving(x):
+        return float(np.percentile(np.abs(x[moving]), 95)) if moving.any() else float("nan")
+
     return {
         "dt_s": float(s["dt"][0]),
+        "moving_fraction": float(moving.mean()),
+        "p95_moving_abs_a_lat": p95_moving(s["a_lat"]), "p95_moving_abs_j_lon": p95_moving(s["j_lon"]),
+        "p95_moving_abs_j_lat": p95_moving(s["j_lat"]),
         "p95_abs_a_lat": p95(s["a_lat"]), "max_abs_a_lat": float(np.max(np.abs(s["a_lat"]))),
         "p95_abs_j_lon": p95(s["j_lon"]), "max_abs_j_lon": float(np.max(np.abs(s["j_lon"]))),
         "p95_abs_j_lat": p95(s["j_lat"]), "max_abs_j_lat": float(np.max(np.abs(s["j_lat"]))),
