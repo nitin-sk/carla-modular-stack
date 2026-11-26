@@ -37,6 +37,7 @@ from core.types import BEV, Control, EgoState, Route, SensorFrame
 from planning.lattice import LatticeConfig, LatticePlanner
 from planning.route import build_route
 from planning.route_follow import RouteFollowConfig, RouteFollower
+from planning.safety import SafetyConfig, TTCSafetyLayer
 
 DT = 0.05  # the leaderboard runs at 20 Hz
 
@@ -44,6 +45,7 @@ BEV_PROVIDERS = {"oracle": (OracleBEV, OracleBEVConfig)}
 PLANNERS = {"route_follow": (RouteFollower, RouteFollowConfig), "lattice": (LatticePlanner, LatticeConfig)}
 TERMS = ("lat_jerk", "lon_jerk", "offset", "speed", "proximity", "consistency", "lane_change", "oncoming",
          "progress")
+SAFETY = {"ttc": (TTCSafetyLayer, SafetyConfig)}  # "none" = no layer (B0–B2)
 CONTROLLERS = {"pp_pid": (PurePursuitPID, PPPIDConfig), "mpc": (MPCController, MPCConfig)}
 
 
@@ -105,8 +107,10 @@ class ModularAgent(AutonomousAgent):
         self.cfg: AgentConfig = load_config(conf_path)
         self.save_name = save_name or time.strftime("route_%Y%m%d_%H%M%S")
 
+        self.safety = None
         if self.cfg.safety.type != "none":
-            raise NotImplementedError(f"safety type '{self.cfg.safety.type}' not implemented yet")
+            s_cls, s_params = SAFETY[self.cfg.safety.type]
+            self.safety = s_cls(build_params(s_params, self.cfg.safety.params, "safety"))
 
         p_cls, p_params = PLANNERS[self.cfg.planner.type]
         self.planner = p_cls(build_params(p_params, self.cfg.planner.params, "planner"))
@@ -164,20 +168,25 @@ class ModularAgent(AutonomousAgent):
         t1 = time.perf_counter()
         traj = self.planner.plan(bev, ego, self.route)
         t2 = time.perf_counter()
+        if self.safety is not None:  # D-048: may only slow the car down along the planner's path
+            traj = self.safety.check(traj, bev, list(bev.objects) if bev is not None else [], ego)
+        t2s = time.perf_counter()
         ctrl: Control = self.controller.step(traj, ego)
         t3 = time.perf_counter()
 
         cte = float(traj.info.get("cte", float("nan")))
         self._abs_cte.append(abs(cte))
-        lat = {"bev": (t1 - tb) * 1e3, "planner": (t2 - t1) * 1e3, "controller": (t3 - t2) * 1e3,
+        lat = {"bev": (t1 - tb) * 1e3, "planner": (t2 - t1) * 1e3, "controller": (t3 - t2s) * 1e3,
                "total": (t3 - t0) * 1e3}
+        if self.safety is not None:
+            lat["safety"] = (t2s - t2) * 1e3
         if self.video is not None and bev is not None:
             cands = [(c["kind"], c["xy"]) for c in traj.info.get("candidates", [])] + [("chosen", traj.xy)]
             self.video.write(render_bev(bev.grid, bev.channels, self.bev.spec, trajectories=cands,
                                         ego_pose=(ego.x, ego.y, ego.yaw),
                                         text=f"t {ego.t:6.1f} s  v {ego.speed:4.1f} m/s  bev {lat['bev']:4.1f} ms"))
         for k, v in lat.items():
-            self._lat[k].append(v)
+            self._lat.setdefault(k, []).append(v)
         self._log_candidates()
         # fixed real-time budget (D-031): pad this tick to cfg.tick_budget_ms of wall time
         compute_ms = (time.perf_counter() - t0) * 1e3
@@ -214,9 +223,21 @@ class ModularAgent(AutonomousAgent):
                 "rejects": json.dumps(traj.info.get("reject_counts", {}), separators=(",", ":")),
                 "stops": json.dumps(traj.info.get("stops", []), separators=(",", ":")),
                 "blockers": json.dumps(traj.info.get("blockers", []), separators=(",", ":")),
+                **(self._safety_row(lat) if self.safety is not None else {}),
             })
         self._n += 1
         return carla.VehicleControl(steer=ctrl.steer, throttle=ctrl.throttle, brake=ctrl.brake)
+
+    def _safety_row(self, lat: dict) -> dict:
+        """Every override with its reason (Phase 3 task 2); empty reason = no override this tick."""
+        d = self.safety.debug
+
+        def f(x):
+            return float("inf") if x is None else float(x)
+
+        return {"safety_active": int(d["safety_active"]), "safety_profile": d["safety_profile"],
+                "safety_reason": d["safety_reason"], "safety_obj": "" if d["safety_obj"] is None else d["safety_obj"],
+                "ttc_planned": f(d["ttc_planned"]), "ttc_chosen": f(d["ttc_chosen"]), "lat_safety_ms": lat["safety"]}
 
     @staticmethod
     def _nearest(bev: BEV | None, ego: EgoState, kinds: tuple[str, ...]) -> float:

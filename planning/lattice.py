@@ -233,6 +233,9 @@ class LatticePlanner:
                                                            key=lambda x: -x[1])[:3]],
             "candidates": [{"kind": "feasible" if k.feasible else "rejected", "xy": k.xy} for k in cands
                            if k is not best and k.xy is not None][:60],
+            # physical lateral offsets from the original route lanes (D-036 update) for the safety layer's
+            # "follower in our lane" rule (D-048): ego, and per object id (s relative to the ego, offset)
+            "lane_ref": self._lane_ref(fs, objects, obj_frenet),
         })
         return traj
 
@@ -243,6 +246,14 @@ class LatticePlanner:
         if c.use_speed_limit and ego.speed_limit is not None and ego.speed_limit > 0:
             v = ego.speed_limit
         return min(v, c.v_hard_max)
+
+    def _lane_ref(self, fs: FrenetState, objects: list[Track], obj_frenet) -> dict:
+        def phys(s: float, d: float) -> float:
+            return (float(lane_change_shift(self.lane_changes, s)) if self.lane_changes else 0.0) + d
+
+        return {"ego_d": phys(fs.s, fs.d),
+                "objects": {o.id: (fo.s - fs.s, phys(fo.s, fo.d)) for o, fo in zip(objects, obj_frenet)
+                            if fo is not None}}
 
     def _objects_frenet(self, objects: list[Track], ref: ReferenceLine) -> list[FrenetState | None]:
         out = []
