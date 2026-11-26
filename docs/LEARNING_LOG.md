@@ -35,3 +35,10 @@
 - **Learned:** GlobalRoutePlanner encodes lane changes as one 3.5 m hop; moving a manoeuvre into the reference breaks any rule that judges "lane keeping" from d; the evaluator's red-light line can be 3 m past `get_stop_waypoints()`, and it fires on the tail while red, so where you wait matters; carrying acceleration across replans can latch emergency braking.
 - **Open:** emergency latch (fix before B2 or carry?), gap acceptance, waiting position at junction mouths, adjacent-lane merges, PID creep; 50 ms target missed (p95 62.8 ms, accepted per D-031).
 - **Next:** Nitin's go-ahead for B2 (MPC).
+
+## 2026-11-25 (3): B1.2 (D-040) and B2 design (D-041, worktree)
+- **Built:** emergency lock-in fix (a0 clamp, test first); B2 longitudinal stop fix as an opt-in PID flag + MPC-only ablation config (branch `phase-2-b2`, offline).
+- **Ran:** smoke 9; b1_dev_v4 (3 seeds): DS 64.64 ± 1.56 (v3 65.19), lock-in ticks 83 → 0, infraction counts identical; B1 frozen.
+- **Learned:** a fix can be correct and still lower the score by changing where the car stops (25134 seed 1); re-running with the fix showed that the collision blamed on the bug was a genuine emergency stop. PID creep in B1: 76 % of "stop while rolling" ticks had throttle.
+- **Open:** gap acceptance, waiting position, adjacent-lane merge (known limits); held-out evaluation of B0–B3 after Phase 3.
+- **Next:** Nitin's go-ahead on B2 runs (b2_dev + b2_dev_mpc_only).

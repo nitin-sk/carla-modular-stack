@@ -2,8 +2,8 @@
 
 The planner starts each plan from the previous plan's acceleration (lattice.py, change C). After an emergency plan
 (−a_emergency = −8 m/s²) that start value is below −a_decel_max (−6 m/s²), so every normal candidate violates the
-`accel` limit at t = 0 and emergency is chosen again, tick after tick, even once the hazard has gone. In the run it
-braked from 7.2 m/s to ~0 in front of a faster car (ticks 194–202).
+`accel` limit at t = 0 and emergency is chosen again, tick after tick, even once the hazard has gone (b1_dev_v3: 83
+ticks in 20 episodes; 0 after the fix in b1_dev_v4).
 """
 
 import numpy as np
