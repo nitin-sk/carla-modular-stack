@@ -474,3 +474,18 @@ Dev DS per seed: 57.27 / 52.91 / 55.03 vs 57.27 / 52.91 / 55.57 (mean −0.18 DS
 **Tests:** `tests/test_longitudinal_stop.py` (5): the default reproduces the D-038 creep (integral at its 0.3 cap: throttle > 0, brake 0); with the fix no throttle at 0.9…0.35 m/s and brake ≥ 0.2; standstill hold unchanged; normal tracking identical; pull-away after the stop is P-dominated (no lurch); MPC path with the fix off creeps and on doesn't.
 **How we'll know it was right:** in B2, ticks with v_target < 0.05, speed ≥ 0.3 m/s and throttle > 0 → 0 (b1_dev_v3: 1 767); smaller overshoot past red-light / stop-sign stop points than b2_dev_mpc_only; no new rear-end collisions from the firmer stop.
 **Interview soundbite:** "The planner said stop, and the speed PID kept a little throttle on, because its integral remembered the slow approach. That's a controller bug, so I fixed it in the controller row (B2) and ran B2 with and without the fix, so the score change splits cleanly into MPC and stop logic."
+
+## D-042: B2 keeps the lattice's 0.5 s speed preview: the MPC's effective preview is ~0.4 s, not 0.8 s (Phase 2, B2)
+**Context (Nitin's check):** the lattice samples each output point's speed `preview_s` = 0.5 s ahead for pure pursuit (D-028), and the MPC passes its PID its own planned speed `speed_preview` = 3 × 0.1 s ahead. Does B2 track speeds 0.8 s ahead (a double preview), which would confound B1 → B2?
+**Measured (offline, real lattice plans fed to both controllers; τ = plan time at which the planned speed equals the controller's PID target; accelerating from 2 and 5 m/s, braking for a stopped car from 2, 6 and 8 m/s):**
+| | preview_s 0.5 (B1 setting) | preview_s 0 |
+|---|---|---|
+| pure pursuit + PID | τ = 0.50 s (all cases) | 0.00 s |
+| MPC (PID target = its v[3]) | **τ = 0.32–0.43 s** | 0.14–0.28 s |
+| MPC reference v_ref[3] | 0.50–0.61 s | 0.00–0.13 s |
+**Why not 0.8 s:** (1) the MPC's reference starts at the rear-axle projection, 1.38 m behind the centre, where the trajectory holds the plan's speed at t = 0 + 0.5 s, so for the first 1.38 / v seconds the reference doesn't advance in plan time; (2) the acceleration-rate cost (r_da 2) makes the MPC's planned speed lag its reference by ~0.15 s.
+**Options considered:** (a) keep the shifted speeds; (b) give the MPC unshifted speeds (preview_s 0 for B2); (c) also remove the MPC's own speed_preview.
+**Decision:** (a). The double preview doesn't happen: with the shift, B2's effective preview (0.32–0.43 s) is close to B1's (0.50 s); without it, B2 would track 0.14–0.28 s, i.e. lag the plan more than B1 does, which would be a confound in the other direction. No code or config change.
+**Test:** `tests/test_speed_preview.py` (5 cases): pure pursuit τ = 0.50 ± 0.02 s; MPC τ in [0.25, 0.6] s (a double preview would fail at ≈ 0.8).
+**Trade-offs / risks:** the residual difference (~0.1–0.2 s less preview in B2) is part of "the controller swap"; if B2 shows later braking at stops than B1, this is a candidate explanation (check stop overshoot).
+**Interview soundbite:** "Two components each added a speed look-ahead, which looked like a 0.8-second double count. Measuring it on real plans showed 0.4 s, because the MPC reads the path from the rear axle and smooths acceleration, so I kept it and wrote a test so it stays that way."
