@@ -60,6 +60,12 @@ class SafetyConfig:
     ped_corridor: float = 0.8  # in-path rule: |lateral| < half width + this (1.85 m)
     ped_footprint: float = 0.3  # ... and on a drivable cell, or |lateral| < half width + this (1.35 m)
     ped_stop_buffer: float = 3.0  # [m] in-path rule range = v²/(2 a_comfort) + half length + this
+    # D-048 update (a): constant-acceleration prediction for BRAKING vehicles. Acceleration = least-squares slope of
+    # each id's speed over the last `accel_window_s`; used only when below `accel_threshold` (clearly braking), and
+    # the prediction stops at zero speed. Everyone else keeps the planner's predictor (CV / lane-following).
+    lead_accel_prediction: bool = True
+    accel_window_s: float = 0.25
+    accel_threshold: float = -1.0  # [m/s²]
 
 
 def choose_profile(ttcs, min_index: int = 0) -> int:
@@ -97,6 +103,26 @@ def in_path_pedestrian(p: Track, traj: Trajectory, ego: EgoState, bev: BEV | Non
     return bool(on_road[0]) or not bool(inside[0])
 
 
+def in_lane_lead(info: dict, objects: list[Track], ego_half_length: float = 2.45,
+                 lane_half_width: float = 1.75) -> tuple[float, float]:
+    """LOGGING ONLY (D-048 update): bumper gap [m] and speed [m/s] of the nearest vehicle ahead in our lane, judged
+    physically with the lattice's lane reference (D-036); (nan, nan) if there is none or no lane reference. Reads its
+    inputs, never modifies them; nothing in planning or control uses it."""
+    lane = info.get("lane_ref")
+    if not lane:
+        return math.nan, math.nan
+    best = (math.inf, math.nan)
+    for o in objects:
+        if o.kind != "vehicle" or o.id not in lane["objects"]:
+            continue
+        rel_s, d = lane["objects"][o.id]
+        if rel_s > 0.0 and abs(d - lane["ego_d"]) < lane_half_width:
+            gap = rel_s - ego_half_length - o.length / 2.0
+            if gap < best[0]:
+                best = (gap, math.hypot(o.vx, o.vy))
+    return best if best[0] < math.inf else (math.nan, math.nan)
+
+
 class TTCSafetyLayer:
     def __init__(self, cfg: SafetyConfig):
         self.cfg = cfg
@@ -104,11 +130,14 @@ class TTCSafetyLayer:
         self._held = 0  # profile index being held (0 = none)
         self._held_obj: int | None = None
         self._clear = 0
+        self._vhist: dict[int, list[tuple[float, float]]] = {}  # id → [(t, speed)] for the acceleration estimate
+        self._acc: dict[int, float] = {}
         self.debug: dict = {}
 
     # ---- public ------------------------------------------------------------------------------------------------
     def check(self, traj: Trajectory, bev: BEV | None, tracks: list[Track], ego: EgoState) -> Trajectory:
         c = self.cfg
+        self._update_accel(tracks, ego.t)
         s0 = project(traj.xy, traj.s, (ego.x, ego.y)).s
         objs = self._relevant(tracks, ego, traj)
         tmax = _prediction_cutoffs(objs, bev, ego, c.horizon) if objs else {}
@@ -143,6 +172,49 @@ class TTCSafetyLayer:
         return self._override(traj, s0, speeds, k, reason, obj, ttcs[0], ttcs[k])
 
     # ---- internals ---------------------------------------------------------------------------------------------
+    def _update_accel(self, tracks: list[Track], t: float) -> None:
+        """Speed history per vehicle id → acceleration = least-squares slope over the last accel_window_s
+        (≥ 3 samples spanning ≥ 0.15 s; at 20 Hz a 0.25 s window has 6 samples, which smooths simulator jitter)."""
+        c = self.cfg
+        self._acc = {}
+        for o in tracks:
+            if o.kind != "vehicle":
+                continue
+            h = self._vhist.setdefault(o.id, [])
+            if not h or t > h[-1][0]:
+                h.append((t, math.hypot(o.vx, o.vy)))
+            while h and h[0][0] < t - c.accel_window_s - 1e-9:
+                h.pop(0)
+            if len(h) >= 3 and h[-1][0] - h[0][0] >= 0.15:
+                ts, vs = np.array(h).T
+                self._acc[o.id] = float(np.polyfit(ts - ts[-1], vs, 1)[0])
+        for k in [k for k, h in self._vhist.items() if h[-1][0] < t - 1.0]:
+            del self._vhist[k]
+
+    def _poses(self, o: Track, tmax: dict[int, float]):
+        """The planner's predictor, except for a clearly braking vehicle: constant acceleration, held at standstill."""
+        c = self.cfg
+        a = self._acc.get(o.id)
+        if not (c.lead_accel_prediction and o.kind == "vehicle" and a is not None and a < c.accel_threshold):
+            yield from _predicted_poses(o, self.t, tmax)
+            return
+        v = math.hypot(o.vx, o.vy)
+        t_stop = v / -a
+
+        def dist(tt):
+            tt = np.minimum(tt, t_stop)
+            return v * tt + 0.5 * a * tt ** 2
+
+        if o.paths:
+            from bev.prediction import positions_at
+            for path in o.paths:
+                yield positions_at(path, dist(self.t))
+            return
+        tt = np.minimum(self.t, tmax[o.id]) if o.id in tmax else self.t
+        d = dist(tt)
+        ux, uy = (o.vx / v, o.vy / v) if v > 1e-6 else (math.cos(o.yaw), math.sin(o.yaw))
+        yield o.x + ux * d, o.y + uy * d, np.full(self.t.shape, o.yaw)
+
     def _relevant(self, tracks: list[Track], ego: EgoState, traj: Trajectory) -> list[Track]:
         """Objects within range, minus followers in our own lane (judged physically with the lattice's lane
         reference when present, D-036; else laterally in the ego frame)."""
@@ -206,7 +278,7 @@ class TTCSafetyLayer:
             r_o = math.hypot(o.length / (2 * N_CIRCLES), o.width / 2)
             reach = r_e + r_o + margin
             clear = np.full((P, len(self.t)), np.inf)
-            for ox, oy, oyaw in _predicted_poses(o, self.t, tmax):
+            for ox, oy, oyaw in self._poses(o, tmax):
                 if (ox.min() - reach - c.ego_half_length > xmax or ox.max() + reach + c.ego_half_length < xmin
                         or oy.min() - reach - c.ego_half_length > ymax or oy.max() + reach + c.ego_half_length < ymin):
                     continue

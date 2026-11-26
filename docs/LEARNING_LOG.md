@@ -49,3 +49,10 @@
 - **Learned:** the MPC halves track_err and lateral jerk but loses DS. 73 % of the loss is two routes that deadlock behind a stopped car on every seed. "TickRuntime" is the 4 000-tick timeout, not a crash. My own metric reported a 3.9 m overshoot that was a passed light.
 - **Open:** MPC low-speed offset drift (hypothesis: replan-from-state + tight tracking), close-quarters deadlock (planner), which controller B3 uses.
 - **Next:** Phase 2 gate (checklist, REVIEW_QUESTIONS), then Nitin's go-ahead and choice for B3.
+
+## 2026-11-26 (2): Phase 3 start: B3 safety layer, smoke 1, braking-lead fix (D-047, D-048)
+- **Built:** TTC safety layer (5 speed profiles, generalised TTC, gentlest-conflict-free / latest-conflict); Nitin's rear-follower and kerb rules; constant-acceleration prediction for braking vehicles; CV Kalman tracker (B4); lead-gap log columns; override events/km in compare_control; 241 tests.
+- **Ran:** smoke 1 (8 routes): DS equal to B1 s0 on 7 routes, +3 on 10791; 7.2 override events/km; safety p95 0.87 ms; no override-caused stalls.
+- **Learned:** 3 of 5 B1 collisions came from behind/side; a slow-down-only layer can't stop a rear-end (36792 again, a different car); constant velocity makes "gentlest safe profile" too gentle for a braking lead (1-D crash onset 14.5 → 3.0 m at 50 km/h with constant acceleration).
+- **Open:** 36792 rear-end after a merge (design limit); tracker items for B4 (noisy 2nd-hit velocity, lane paths, acceleration state).
+- **Next:** smoke 2 for Nitin's review; then the B3 dev run on his go-ahead.

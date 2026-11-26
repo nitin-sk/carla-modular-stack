@@ -250,3 +250,112 @@ def test_safety_only_ever_slows_down():
     plan_on_grid = np.interp(out.info["t_plan"], traj.info["t_plan"], traj.info["v_plan"])
     assert np.all(out.info["v_plan"] <= plan_on_grid + 1e-9)
     assert np.all(out.v <= traj.v + 1e-9)
+
+
+# ---- D-048 update (a): constant-acceleration prediction for braking vehicles ----------------------------------------
+def _closed_loop(gap, v, ca, lead_accel=-8.0, ticks=240):
+    """1-D: ego plan keeps v, lead `gap` m ahead (bumpers) accelerates at lead_accel; the ego applies the chosen
+    profile instantly. Returns (min bumper gap, list of chosen profiles)."""
+    acc = {"plan": 0.0, "hold": 0.0, "yield": 2.0, "comfort": 4.0, "emergency": 8.0}
+    layer = TTCSafetyLayer(SafetyConfig(lead_accel_prediction=ca))
+    xe, ve, xl, vl, gmin, chosen = 0.0, v, gap + 4.9, v, math.inf, []
+    for k in range(ticks):
+        tr = straight_traj(ve, length=300)
+        tr.xy[:, 0] += xe
+        o = [car(1, xl, 0.0, v=vl)]
+        layer.check(tr, bev(o), o, EgoState(x=xe, y=0.0, yaw=0.0, speed=ve, t=k * 0.05, speed_limit=13.9))
+        p = layer.debug["safety_profile"]
+        chosen.append(p)
+        ve = max(ve - acc[p] * 0.05, 0.0)
+        xe += ve * 0.05
+        vl = min(max(vl + lead_accel * 0.05, 0.0), 20.0)
+        xl += vl * 0.05
+        gmin = min(gmin, xl - xe - 4.9)
+    return gmin, chosen
+
+
+@pytest.mark.parametrize("v,gap", [(13.9, 10.0), (13.9, 6.0), (8.3, 3.0)])
+def test_braking_lead_is_survived_with_constant_acceleration_prediction(v, gap):
+    """The 1-D table (scripts/diag/braking_lead_1d.py): these gaps crashed with constant velocity only."""
+    assert _closed_loop(gap, v, ca=False)[0] < 0.0  # before (a)
+    assert _closed_loop(gap, v, ca=True)[0] > 0.5  # after (a)
+
+
+def test_steady_lead_ten_metres_ahead_is_not_an_override():
+    gmin, chosen = _closed_loop(10.0, 10.0, ca=True, lead_accel=0.0, ticks=60)
+    assert set(chosen) == {"plan"} and gmin == pytest.approx(10.0, abs=1e-6)
+
+
+def test_accelerating_lead_gives_the_same_result_as_without_the_feature():
+    for gap in (3.0, 10.0):
+        assert _closed_loop(gap, 8.0, ca=True, lead_accel=2.0, ticks=80) == \
+            _closed_loop(gap, 8.0, ca=False, lead_accel=2.0, ticks=80)
+
+
+def test_acceleration_is_estimated_for_vehicles_only_and_needs_a_clear_deceleration():
+    layer = TTCSafetyLayer(SafetyConfig())
+    for k in range(6):
+        t = k * 0.05
+        objs = [car(1, 20.0, 0.0, v=10.0 - 8.0 * t), car(2, 30.0, 0.0, v=10.0 - 0.5 * t),
+                ped(3, 15.0, 3.0, vx=-(2.0 - 6.0 * t))]
+        layer.check(straight_traj(5.0), bev(objs), objs, EgoState(x=0.0, y=0.0, yaw=0.0, speed=5.0, t=t))
+    assert layer._acc[1] == pytest.approx(-8.0, abs=0.05)
+    assert layer._acc[2] == pytest.approx(-0.5, abs=0.05)  # estimated, but above the −1 m/s² threshold: CV used
+    assert 3 not in layer._acc
+    poses_mild = next(layer._poses(car(2, 30.0, 0.0, v=9.8), {}))[0]
+    assert poses_mild[-1] == pytest.approx(30.0 + 9.8 * 4.0)  # constant velocity
+
+
+def test_braking_prediction_stops_at_zero_speed():
+    layer = TTCSafetyLayer(SafetyConfig())
+    layer._acc = {1: -8.0}
+    x = next(layer._poses(car(1, 20.0, 0.0, v=8.0), {}))[0]
+    assert x[-1] == pytest.approx(20.0 + 8.0 ** 2 / 16.0)  # stops after 4 m, then held (no reversing)
+    assert np.all(np.diff(x) >= -1e-9)
+
+
+# ---- logging-only lead columns (D-048 update) -----------------------------------------------------------------------
+def test_in_lane_lead_gap_and_speed_from_the_lattice_lane_reference():
+    from planning.safety import in_lane_lead
+
+    route = build_route(np.column_stack([np.arange(-50.0, 400.5), np.zeros(451)]), step=1.0)
+    objs = [car(1, 20.0, 0.3, v=6.0), car(2, 12.0, -3.5, v=9.0), car(3, -8.0, 0.0, v=9.0),
+            ped(4, 8.0, 0.0), car(5, 35.0, 0.0, v=3.0)]
+    traj = LatticePlanner(LatticeConfig()).plan(bev(objs), ego(5.0), route)
+    gap, v = in_lane_lead(traj.info, objs)
+    assert gap == pytest.approx(20.0 - 2.45 - 2.45, abs=0.05) and v == 6.0  # car 1; not 2 (other lane), 3 (behind)
+    assert all(math.isnan(x) for x in in_lane_lead(traj.info, [objs[1], objs[2], objs[3]]))
+    assert all(math.isnan(x) for x in in_lane_lead({}, objs))  # no lane reference (B0)
+
+
+def test_lead_columns_do_not_change_behaviour():
+    """Planner → safety → controller over 30 ticks, with and without computing the columns in between: identical
+    controls and identical trajectories (the function only reads)."""
+    import copy
+
+    from control.pp_pid import PPPIDConfig, PurePursuitPID, VehicleGeometry
+    from planning.safety import in_lane_lead
+
+    route = build_route(np.column_stack([np.arange(-50.0, 400.5), np.zeros(451)]), step=1.0)
+    geom = VehicleGeometry(wheelbase=2.86, rear_offset=-1.43, max_steer=math.radians(70))
+
+    def run_loop(log_columns):
+        planner, layer, ctrl = LatticePlanner(LatticeConfig()), TTCSafetyLayer(SafetyConfig()), \
+            PurePursuitPID(PPPIDConfig(), geom)
+        out, x, v = [], 0.0, 8.0
+        for k in range(30):
+            objs = [car(1, 25.0 - 3.0 * k * 0.05, 0.0, v=5.0), car(2, -10.0 + 11.0 * k * 0.05, -3.5, v=11.0)]
+            e = EgoState(x=x, y=0.0, yaw=0.0, speed=v, t=k * 0.05, speed_limit=13.9)
+            traj = layer.check(planner.plan(bev(objs), e, route), bev(objs), objs, e)
+            snapshot = copy.deepcopy((traj.v, traj.info.get("lane_ref"), objs))
+            if log_columns:
+                in_lane_lead(traj.info, objs)
+                assert np.array_equal(snapshot[0], traj.v) and snapshot[1] == traj.info.get("lane_ref")
+                assert snapshot[2] == objs
+            c = ctrl.step(traj, e)
+            out.append((c.steer, c.throttle, c.brake, traj.v.tobytes()))
+            v = max(v + (2.0 * c.throttle - 6.0 * c.brake) * 0.05, 0.0)
+            x += v * 0.05
+        return out
+
+    assert run_loop(True) == run_loop(False)

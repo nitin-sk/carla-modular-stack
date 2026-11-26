@@ -37,7 +37,7 @@ from core.types import BEV, Control, EgoState, Route, SensorFrame
 from planning.lattice import LatticeConfig, LatticePlanner
 from planning.route import build_route
 from planning.route_follow import RouteFollowConfig, RouteFollower
-from planning.safety import SafetyConfig, TTCSafetyLayer
+from planning.safety import SafetyConfig, TTCSafetyLayer, in_lane_lead
 
 DT = 0.05  # the leaderboard runs at 20 Hz
 
@@ -224,6 +224,9 @@ class ModularAgent(AutonomousAgent):
                 "stops": json.dumps(traj.info.get("stops", []), separators=(",", ":")),
                 "blockers": json.dumps(traj.info.get("blockers", []), separators=(",", ":")),
                 **(self._safety_row(lat) if self.safety is not None else {}),
+                # logging only (D-048 update): in-lane lead bumper gap and speed, NaN if none
+                **dict(zip(("lead_gap_m", "lead_speed"),
+                           in_lane_lead(traj.info, list(bev.objects) if bev is not None else []))),
             })
         self._n += 1
         return carla.VehicleControl(steer=ctrl.steer, throttle=ctrl.throttle, brake=ctrl.brake)

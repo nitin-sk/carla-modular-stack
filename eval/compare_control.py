@@ -14,6 +14,11 @@ Definitions (per route-run):
   track_err p95    |cross-track error of the rear axle to the commanded trajectory|, ticks with speed > 1 m/s
   comfort          eval/comfort.py: whole-route p95 (D-020) and moving-only p95 (speed > 1 m/s, the headline)
   latency          lat_controller_ms (MPC: QP build + solve), lat_total_ms (BEV + planner + controller)
+  km driven        route_length × RC / 100 from the evaluator's record (as eval/analyze.py)
+  collisions / km  the evaluator's vehicle + pedestrian + layout collisions over km driven
+  override events  safety layer (D-048): each NEW override counts once (a rising edge of safety_active; the hold
+                   ticks that follow belong to the same event); per km next to collisions / km; plus the share of
+                   moving ticks (speed > 1 m/s) under override and events by reason. Runs without a safety layer: 0.
 
 Usage:
   python eval/compare_control.py results/b1_dev_v4 results/scratch/b2smoke1 [--routes 11658,334] [--seeds 0]
@@ -77,6 +82,33 @@ def stop_overshoots(stops_json: list[str], speed) -> list[float]:
     return out
 
 
+def override_events(active, reasons) -> list[str]:
+    """Reason of each new override: ticks where safety_active turns on."""
+    out, prev = [], False
+    for a, r in zip(active, reasons):
+        a = bool(int(a))
+        if a and not prev:
+            out.append(r)
+        prev = a
+    return out
+
+
+COLLISION_KEYS = ("collisions_vehicle", "collisions_pedestrian", "collisions_layout")
+
+
+def route_record(tick_csv: str | Path) -> dict | None:
+    """The evaluator's record for this route-run: results.json next to the ticks/ folder."""
+    p = Path(tick_csv)
+    rid = p.name.split("RouteScenario_")[1].split("_")[0]
+    res = p.parent.parent / "results.json"
+    if not res.exists():
+        return None
+    for r in json.loads(res.read_text())["_checkpoint"]["records"]:
+        if r["route_id"].split("_")[1] == rid:
+            return r
+    return None
+
+
 def _col(rows, key):
     if not rows or key not in rows[0]:
         return None
@@ -92,7 +124,19 @@ def route_metrics(path: str | Path) -> dict:
     te = np.abs(te[moving & np.isfinite(te)]) if te is not None else np.array([])
     com = comfort_summary(_col(rows, "t"), v, _col(rows, "yaw"))
     ctrl, total = _col(rows, "lat_controller_ms"), _col(rows, "lat_total_ms")
+    rec = route_record(path)
+    km = rec["meta"]["route_length"] * rec["scores"]["score_route"] / 100.0 / 1000.0 if rec else math.nan
+    coll = sum(len(rec["infractions"].get(k, [])) for k in COLLISION_KEYS) if rec else 0
+    if "safety_active" in rows[0]:
+        act = np.array([int(r["safety_active"]) for r in rows], bool)
+        events = override_events(act, [r["safety_reason"] for r in rows])
+        ov_moving = float(np.sum(act & moving) / max(np.sum(moving), 1))
+        lat_s = _col(rows, "lat_safety_ms")
+    else:
+        events, ov_moving, lat_s = [], 0.0, None
     return {
+        "km": km, "collisions": coll, "override_events": events, "override_moving_share": ov_moving,
+        "_safety_ms": lat_s,
         "ticks": len(rows), "route_s": float(rows[-1]["route_s"]) if "route_s" in rows[0] else math.nan,
         "moving_fraction": com["moving_fraction"],
         "creep_ticks": creep_ticks(vt, v, th),
@@ -126,10 +170,24 @@ def aggregate(ms: list[dict]) -> dict:
         return float(np.median(x)) if x else math.nan
 
     ov = [o for m in ms for o in m["stop_overshoots"]]
+    km = float(np.nansum([m["km"] for m in ms]))
+    events = [e for m in ms for e in m["override_events"]]
+    reasons: dict[str, int] = {}
+    for e in events:
+        reasons[e] = reasons.get(e, 0) + 1
+    saf = [m["_safety_ms"] for m in ms if m["_safety_ms"] is not None]
+    saf = np.concatenate(saf) if saf else np.array([])
     ctrl = np.concatenate([m["_ctrl_ms"] for m in ms if m["_ctrl_ms"] is not None])
     tot = np.concatenate([m["_total_ms"] for m in ms if m["_total_ms"] is not None])
     return {
-        "route_runs": len(ms), "creep_ticks": int(sum(m["creep_ticks"] for m in ms)),
+        "route_runs": len(ms), "km_driven": km,
+        "collisions_per_km": float(sum(m["collisions"] for m in ms) / km) if km > 0 else math.nan,
+        "override_events": len(events),
+        "override_events_per_km": float(len(events) / km) if km > 0 else math.nan,
+        "override_moving_share": float(np.mean([m["override_moving_share"] for m in ms])),
+        "override_reasons": json.dumps(dict(sorted(reasons.items()))),
+        "safety_ms_p95": float(np.nanpercentile(saf, 95)) if len(saf) else math.nan,
+        "creep_ticks": int(sum(m["creep_ticks"] for m in ms)),
         "stops": len(ov), "overshoot_mean": float(np.mean(ov)) if ov else math.nan,
         "overshoot_max": float(np.max(ov)) if ov else math.nan,
         **{f"median_{k}": med(k) for k in ("track_err_p95", "p95_moving_abs_a_lat", "p95_moving_abs_j_lon",
@@ -148,8 +206,8 @@ def report(runs: list[str], seeds: list[str], routes: set[str]) -> tuple[str, di
     sl = " / ".join(names)
     lines = [f"Runs (A / B / …): {sl}; seeds {','.join(seeds)}; {len(keys)} paired route-runs", "",
              ("| route | seed | creep ticks | stop overshoot m (per stop) | track_err p95 m | a_lat p95 moving (whole) "
-              "| j_lon p95 moving (whole) | j_lat p95 moving (whole) | route_s |"),
-             "|---|---|---|---|---|---|---|---|---|"]
+              "| j_lon p95 moving (whole) | j_lat p95 moving (whole) | route_s | km | collisions | override events |"),
+             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
 
     def j(fn):
         return " / ".join(fn(p) for p in per)
@@ -163,14 +221,22 @@ def report(runs: list[str], seeds: list[str], routes: set[str]) -> tuple[str, di
     def overs(k):
         return j(lambda p: ", ".join(f"{o:+.2f}" for o in p[k]["stop_overshoots"]) or "–")
 
+    def events(k):
+        return j(lambda p: str(len(p[k]["override_events"])))
+
     for k in keys:
         lines.append(f"| {k[0]} | {k[1]} | {cell(k, 'creep_ticks', '{}')} | {overs(k)} | {cell(k, 'track_err_p95')} | "
-                     f"{comf(k, 'a_lat')} | {comf(k, 'j_lon')} | {comf(k, 'j_lat')} | {cell(k, 'route_s', '{:.0f}')} |")
+                     f"{comf(k, 'a_lat')} | {comf(k, 'j_lon')} | {comf(k, 'j_lat')} | {cell(k, 'route_s', '{:.0f}')} | "
+                     f"{cell(k, 'km', '{:.3f}')} | {cell(k, 'collisions', '{}')} | "
+                     f"{events(k)} |")
     agg = {n: aggregate(list(p.values())) for n, p in zip(names, per)}
     lines += ["", "| aggregate | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
     for key in next(iter(agg.values())):
         lines.append(f"| {key} | " + " | ".join(
             (f"{a[key]:.3f}" if isinstance(a[key], float) else str(a[key])) for a in agg.values()) + " |")
+    lines += ["", ("km driven = route_length × RC / 100 (eval/analyze.py); override events count each new override "
+                   "once (D-048); override_moving_share = mean over route-runs of the share of moving ticks under "
+                   "override.")]
     return "\n".join(lines), {"runs": runs, "seeds": seeds, "routes": sorted(routes), "aggregate": agg}
 
 

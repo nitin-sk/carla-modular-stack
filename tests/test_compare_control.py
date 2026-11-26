@@ -61,3 +61,37 @@ def test_route_metrics_without_lattice_columns_and_paired_report(tmp_path):
     md, js = report([str(tmp_path / "A"), str(tmp_path / "B")], ["0"], set())
     assert "1 paired route-runs" in md
     assert js["aggregate"]["A"]["ctrl_ms_p50"] == 0.1 and js["aggregate"]["B"]["ctrl_ms_p50"] == 2.0
+
+
+def test_override_events_count_each_new_override_once():
+    from eval.compare_control import override_events
+
+    act = [0, 1, 1, 1, 0, 0, 1, 1, 0, 1]
+    why = ["", "merge_side", "hold", "hold", "", "", "front", "front", "", "pedestrian_in_path"]
+    assert override_events(act, why) == ["merge_side", "front", "pedestrian_in_path"]
+    assert override_events([0, 0], ["", ""]) == []
+
+
+def test_override_and_collisions_per_km_from_ticks_and_results(tmp_path):
+    d = tmp_path / "R" / "ticks"
+    d.mkdir(parents=True)
+    f = d / "RouteScenario_36792_rep0_Town13_x.csv"
+    _write_ticks(f, n=100, moving_from=0)
+    with open(f) as fh:
+        rows = list(csv.DictReader(fh))
+    act = [1 if 10 <= i < 20 or 50 <= i < 55 else 0 for i in range(100)]  # 2 events
+    for r, a in zip(rows, act):
+        r.update(safety_active=a, safety_reason="merge_side" if a else "", lat_safety_ms=0.5)
+    with open(f, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    rec = {"route_id": "RouteScenario_36792_rep0", "meta": {"route_length": 400.0}, "scores": {"score_route": 50.0},
+           "infractions": {"collisions_vehicle": ["x"], "red_light": ["y"]}}
+    (tmp_path / "R" / "results.json").write_text(json.dumps({"_checkpoint": {"records": [rec]}}))
+    m = route_metrics(f)
+    assert m["km"] == 0.2 and m["collisions"] == 1 and m["override_events"] == ["merge_side", "merge_side"]
+    _, js = report([str(tmp_path / "R")], ["0"], set())
+    a = js["aggregate"]["R"]
+    assert a["override_events_per_km"] == 10.0 and a["collisions_per_km"] == 5.0
+    assert a["override_reasons"] == '{"merge_side": 2}' and a["safety_ms_p95"] == 0.5

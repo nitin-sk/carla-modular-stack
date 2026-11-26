@@ -48,8 +48,10 @@ brakes right now?"** It assumes the worst case on purpose:
     − 13.9² / (2 × 8)          = −193.2 / 16           = −12.08 m  (the lead also needs room to stop)
     d_min                                              = 22.88 m   (computed; at 8.33 m/s: 10.96 m)
 
-**What our layer does in the same situation** (1-D simulation with the real `TTCSafetyLayer`; ego plan = keep
-13.9 m/s, lead brakes at −8 m/s² from t = 0, ego applies the chosen profile instantly, no PID lag, no planner):
+**What our layer does in the same situation** (`scripts/diag/braking_lead_1d.py`; ego plan = keep 13.9 m/s, lead
+brakes at −8 m/s² from t = 0, ego applies the chosen profile **instantly**, **no PID lag, no planner**, so the
+real thresholds differ; the B3 tick columns `lead_gap_m`/`lead_speed` are the real measurement). First, the layer
+as built (constant-velocity prediction, `--no-ca`):
 
 | bumper gap at t = 0 | first override | minimum gap |
 |---|---|---|
@@ -58,6 +60,19 @@ brakes right now?"** It assumes the worst case on purpose:
 | 15 m | yield at 0.45 s | 1.5 m |
 | 10 m | yield at 0.30 s | **collision** |
 | 6 m | yield at 0.15 s | **collision** |
+
+Crash onset (largest start gap that ends in contact): **14.5 m at 13.9 m/s, 6.0 m at 8.3 m/s.**
+
+**After D-048 update (a)**, constant-acceleration prediction for vehicles that are clearly braking (speed slope over
+0.25 s below −1 m/s², held at standstill):
+
+| speed | crash onset before (a) | after (a) | first override after (a) |
+|---|---|---|---|
+| 13.9 m/s | 14.5 m | 3.0 m | 0.15 s, comfort (≥ 22.9 m gap) or emergency (≤ 15 m) |
+| 8.3 m/s | 6.0 m | 2.0 m | 0.15 s, yield (≥ 22.9 m), comfort (10–15 m), emergency (6 m) |
+
+0.15 s is three 20 Hz samples, the minimum the estimator needs. Below ~2–3 m even an instant emergency stop is too
+late, because the 0.15 s of detection already eats the gap.
 
 The difference: RSS is **worst-case and proactive**. It keeps a distance at which a hard brake ahead is survivable,
 and it says nothing about crossing or merging traffic. Our layer is **most-likely-case and reactive**. It predicts
@@ -94,7 +109,12 @@ distance and reacts, so this table is the safety layer's behaviour on its own, n
 2. **Kerbside pedestrians.** A "pedestrian near our path → stop" rule stops for everyone waiting at a crossing. The
    rule only counts pedestrians on drivable cells or inside the car's own footprint (Nitin's change 2).
 3. **Constant velocity underestimates a braking lead** (table above): the gentlest-conflict-free rule then picks
-   too gentle a profile, tick after tick. Open: see D-048 update.
+   too gentle a profile, tick after tick. Fixed by (a): predict braking vehicles with constant acceleration, but only
+   when they are clearly braking (< −1 m/s²), so steady or accelerating leads are predicted exactly as before
+   (tested). Not by an RSS floor, which would fire whenever we follow closer than 22.9 m at 50 km/h.
+5. **A slow-down-only layer cannot prevent a rear-end.** 36792 (smoke 1): it yielded to four merging cars, then a
+   fifth merged in *behind* us and hit us. Once within 1.75 m laterally it counts as a follower and is ignored. Even
+   when it was flagged, braking only made contact earlier.
 4. **The layer can only slow down.** Every profile is min(plan, profile). So it cannot soften the planner's own
    emergency stop (26023 seed 2: emergency-braked mid-lane-change in front of a closing car). That case stays
    uncovered.

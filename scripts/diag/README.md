@@ -12,3 +12,4 @@ never used for reported runs.
 | `check_6673_trigger.py` | exact offline replica of OppositeVehicleRunningRedLight's collision-location math (route 6673) |
 | `inject_24519/sitecustomize.py` | via `EXTRA_PYTHONPATH` + `DIAG_LOG`: logs trigger and `KeepVelocity` atomics in memory (Bench2Drive files untouched; `run_b2d.sh` refuses injection for real runs) |
 | `walker_align_agent.py` | B0 agent + per-walker frame checks while driving (closes D-014's pedestrian gap) |
+| `braking_lead_1d.py` | 1-D braking-lead table of the safety layer, before (`--no-ca`) and after D-048 (a); offline, instant braking, no planner |
