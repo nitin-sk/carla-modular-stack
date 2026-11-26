@@ -7,7 +7,8 @@ counts once), pooled percentiles for latency, and the list of stop overshoots.
 
 Definitions (per route-run):
   creep ticks      v_target < 0.05 and speed ≥ 0.3 m/s and throttle > 0 (the planner says stop, the PID throttles; D-038)
-  stop overshoot   for each red-light / stop-sign stop episode (consecutive ticks whose stop target is < 3 m ahead), how
+  stop overshoot   for each red-light / stop-sign stop episode (consecutive ticks whose stop target is < 3 m ahead,
+                   starting while it is still ahead, i.e. ≥ 0 m; a light that first appears behind the car is skipped), how
                    far past the planner's stop point the car came to rest (max over standstill ticks, v < 0.05);
                    + = past the stop point. Needs the lattice's `stops` column (not in B0 logs → no episodes).
   track_err p95    |cross-track error of the rear axle to the commanded trajectory|, ticks with speed > 1 m/s
@@ -64,7 +65,9 @@ def stop_overshoots(stops_json: list[str], speed) -> list[float]:
             if reason in STOP_REASONS:
                 rel = float(ahead)
                 break
-        if rel is not None and rel < EPISODE_AHEAD_M:
+        if rel is not None and rel < EPISODE_AHEAD_M and (cur or rel >= 0.0):
+            # an episode must begin with the stop line still ahead: a light already behind the car when it first
+            # shows up (crossed on green, then queued inside the junction) is not a stop (b2_dev 34183: "+3.9 m")
             cur.append((float(v), rel))
         elif cur:
             close()

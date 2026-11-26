@@ -23,7 +23,15 @@ def test_stop_overshoot_is_measured_at_rest_per_episode():
     speed = [5.0, 2.0, 1.0, 0.3, 0.0, 0.0, 2.0, 0.5, 0.0, 0.0, 1.0]
     assert stop_overshoots(stops, speed) == [0.9, -0.3]
     assert stop_overshoots([rl(0.5), rl(0.2)], [1.0, 0.5]) == []  # never came to rest: not a stop
-    assert stop_overshoots([json.dumps([["stop_sign", -0.2]])], [0.0]) == [0.2]
+    assert stop_overshoots([json.dumps([["stop_sign", 0.1]]), json.dumps([["stop_sign", -0.2]])], [0.0, 0.0]) == [0.2]
+
+
+def test_a_light_already_behind_the_car_is_not_a_stop_episode():
+    """b2_dev 34183: crossed on green, queued in the junction while the passed light (3.9 m behind) turned red;
+    no red-light infraction, but the old definition reported a +3.9 m overshoot."""
+    rl = lambda ahead: json.dumps([["red_light", ahead]])
+    assert stop_overshoots([rl(-3.9)] * 5, [0.5, 0.0, 0.0, 0.02, 0.0]) == []
+    assert stop_overshoots([rl(0.4), rl(0.1), "[]", rl(-3.9), rl(-3.9)], [0.5, 0.0, 3.0, 0.0, 0.0]) == [-0.1]
 
 
 def _write_ticks(path, n=200, moving_from=100, a_lat=2.0, ctrl_ms=1.0):

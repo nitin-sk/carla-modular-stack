@@ -42,3 +42,10 @@
 - **Learned:** a fix can be correct and still lower the score by changing where the car stops (25134 seed 1); re-running with the fix showed that the collision blamed on the bug was a genuine emergency stop. PID creep in B1: 76 % of "stop while rolling" ticks had throttle.
 - **Open:** gap acceptance, waiting position, adjacent-lane merge (known limits); held-out evaluation of B0–B3 after Phase 3.
 - **Next:** Nitin's go-ahead on B2 runs (b2_dev + b2_dev_mpc_only).
+
+## 2026-11-26: Phase 2, B2 dev runs (D-045 smoke 5, D-046)
+- **Built:** stop-overshoot episodes now start only while the line is still ahead (`eval/compare_control.py`, test; 206 tests).
+- **Ran:** smoke 5 (mean DS over the 8 routes 62.9, B1: 78.9); b2_dev_mpc_only DS 57.10 ± 1.95, b2_dev 52.90 ± 2.90 (B1 v4: 64.64 ± 1.56); controller 2.5 ms p50 / 3.4 ms p95.
+- **Learned:** the MPC halves track_err and lateral jerk but loses DS. 73 % of the loss is two routes that deadlock behind a stopped car on every seed. "TickRuntime" is the 4 000-tick timeout, not a crash. My own metric reported a 3.9 m overshoot that was a passed light.
+- **Open:** MPC low-speed offset drift (hypothesis: replan-from-state + tight tracking), close-quarters deadlock (planner), which controller B3 uses.
+- **Next:** Phase 2 gate (checklist, REVIEW_QUESTIONS), then Nitin's go-ahead and choice for B3.
