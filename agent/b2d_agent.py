@@ -240,7 +240,10 @@ class ModularAgent(AutonomousAgent):
 
         return {"safety_active": int(d["safety_active"]), "safety_profile": d["safety_profile"],
                 "safety_reason": d["safety_reason"], "safety_obj": "" if d["safety_obj"] is None else d["safety_obj"],
-                "ttc_planned": f(d["ttc_planned"]), "ttc_chosen": f(d["ttc_chosen"]), "lat_safety_ms": lat["safety"]}
+                "ttc_planned": f(d["ttc_planned"]), "ttc_chosen": f(d["ttc_chosen"]), "lat_safety_ms": lat["safety"],
+                # logging only (D-048 update (a, ii)): the layer's own speed-slope estimate for the in-lane lead
+                # [m/s²] (from get_velocity, not recorder positions); NaN if no lead or not enough history yet
+                "lead_accel": float(d.get("lead_accel", float("nan")))}
 
     @staticmethod
     def _nearest(bev: BEV | None, ego: EgoState, kinds: tuple[str, ...]) -> float:

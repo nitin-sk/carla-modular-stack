@@ -35,6 +35,12 @@ safety:
     margin_static: 0.1
     margin_pedestrian: 0.5
     hold_ticks: 10
+    # D-048 update (a, ii): constant-acceleration prediction for the clearly braking in-lane lead only
+    lead_accel_prediction: true
+    accel_lead_only: true
+    accel_window_s: 0.25
+    accel_threshold: -3.5
+    accel_persist_ticks: 1
 
 controller:
   type: pp_pid

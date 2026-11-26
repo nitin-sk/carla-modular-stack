@@ -253,11 +253,14 @@ def test_safety_only_ever_slows_down():
 
 
 # ---- D-048 update (a): constant-acceleration prediction for braking vehicles ----------------------------------------
-def _closed_loop(gap, v, ca, lead_accel=-8.0, ticks=240):
-    """1-D: ego plan keeps v, lead `gap` m ahead (bumpers) accelerates at lead_accel; the ego applies the chosen
-    profile instantly. Returns (min bumper gap, list of chosen profiles)."""
+def _closed_loop(gap, v, ca, lead_accel=-8.0, ticks=240, cfg=None, layer_out=None):
+    """1-D: ego plan keeps v, lead `gap` m ahead (bumpers) accelerates at lead_accel (a number, or a function of
+    t); the ego applies the chosen profile instantly. Returns (min bumper gap, list of chosen profiles)."""
     acc = {"plan": 0.0, "hold": 0.0, "yield": 2.0, "comfort": 4.0, "emergency": 8.0}
-    layer = TTCSafetyLayer(SafetyConfig(lead_accel_prediction=ca))
+    layer = TTCSafetyLayer(cfg or SafetyConfig(lead_accel_prediction=ca))
+    if layer_out is not None:
+        layer_out.append(layer)
+    a_of_t = lead_accel if callable(lead_accel) else (lambda _t: lead_accel)
     xe, ve, xl, vl, gmin, chosen = 0.0, v, gap + 4.9, v, math.inf, []
     for k in range(ticks):
         tr = straight_traj(ve, length=300)
@@ -268,7 +271,7 @@ def _closed_loop(gap, v, ca, lead_accel=-8.0, ticks=240):
         chosen.append(p)
         ve = max(ve - acc[p] * 0.05, 0.0)
         xe += ve * 0.05
-        vl = min(max(vl + lead_accel * 0.05, 0.0), 20.0)
+        vl = min(max(vl + a_of_t(k * 0.05) * 0.05, 0.0), 20.0)
         xl += vl * 0.05
         gmin = min(gmin, xl - xe - 4.9)
     return gmin, chosen
@@ -292,6 +295,57 @@ def test_accelerating_lead_gives_the_same_result_as_without_the_feature():
             _closed_loop(gap, 8.0, ca=False, lead_accel=2.0, ticks=80)
 
 
+def _dip(t):
+    """The smoke 2 pattern (11658 / 26023, recorder): speed falls at −3.4 m/s² for 0.25 s, then recovers."""
+    return -3.4 if 0.5 <= t < 0.75 else (3.4 if 0.75 <= t < 1.0 else 0.0)
+
+
+@pytest.mark.parametrize("v", [8.3, 10.0, 13.9])
+def test_lead_speed_dip_that_recovers_is_not_an_override(v):
+    """D-048 update (a, ii): the car ahead can show the same jitter as the crossing cars in smoke 2. A steady lead
+    10 m ahead whose speed dips (−3.4 m/s² for 0.25 s) and recovers must not trigger the layer."""
+    gmin, chosen = _closed_loop(10.0, v, ca=True, lead_accel=_dip, ticks=60)
+    assert set(chosen) == {"plan"}, chosen
+    assert gmin > 9.0
+
+
+def test_constant_acceleration_is_applied_to_the_in_lane_lead_only():
+    """A braking car in the next lane, or crossing ahead, keeps the planner's predictor (smoke 2 false alarms); the
+    braking lead in our lane gets constant acceleration."""
+    layer = TTCSafetyLayer(SafetyConfig())
+    for k in range(8):
+        t = k * 0.05
+        vb = 10.0 - 8.0 * t
+        objs = [car(1, 25.0, 0.0, v=vb), car(2, 15.0, -3.5, v=vb), car(3, 30.0, 8.0, v=vb, yaw=-math.pi / 2)]
+        layer.check(straight_traj(5.0), bev(objs), objs, EgoState(x=0.0, y=0.0, yaw=0.0, speed=5.0, t=t))
+    assert all(layer._acc[i] < -7.0 for i in (1, 2, 3))  # all three are estimated as braking ...
+    assert layer._ca_ids == {1}  # ... but only the in-lane lead is predicted with it
+    assert layer.debug["lead_id"] == 1 and layer.debug["lead_accel"] == pytest.approx(-8.0, abs=0.05)
+    x2 = next(layer._poses(objs[1], {}))[0]
+    assert x2[-1] == pytest.approx(15.0 + objs[1].vx * 4.0)  # constant velocity
+
+
+def test_lead_accel_column_is_nan_without_a_lead_and_does_not_change_behaviour():
+    layer = TTCSafetyLayer(SafetyConfig())
+    objs = [car(2, 15.0, -3.5, v=8.0)]
+    run(layer, straight_traj(5.0), objs, ego(5.0))
+    assert layer.debug["lead_id"] is None and math.isnan(layer.debug["lead_accel"])
+    # the value is the layer's own estimate for the lead, recorded after the decision (it is never read back)
+    layers = []
+    _closed_loop(10.0, 13.9, ca=True, ticks=10, layer_out=layers)
+    assert layers[0].debug["lead_id"] == 1
+    assert layers[0].debug["lead_accel"] == pytest.approx(layers[0]._acc[1], abs=1e-12)
+    assert layers[0].debug["lead_accel"] == pytest.approx(-8.0, abs=0.05)
+
+
+def test_cost_of_the_stricter_threshold_a_gently_braking_lead_is_constant_velocity_again():
+    """D-048 update (a, ii) trade-off, kept visible: a lead braking at −3 m/s² is above −3.5, so it gets the
+    planner's predictor; with the original −1 threshold it got constant acceleration."""
+    v, gap = 13.9, 10.0
+    assert _closed_loop(gap, v, ca=True, lead_accel=-3.0)[0] < 0.0
+    assert _closed_loop(gap, v, ca=True, lead_accel=-3.0, cfg=SafetyConfig(accel_threshold=-1.0))[0] > 0.5
+
+
 def test_acceleration_is_estimated_for_vehicles_only_and_needs_a_clear_deceleration():
     layer = TTCSafetyLayer(SafetyConfig())
     for k in range(6):
@@ -308,7 +362,7 @@ def test_acceleration_is_estimated_for_vehicles_only_and_needs_a_clear_decelerat
 
 def test_braking_prediction_stops_at_zero_speed():
     layer = TTCSafetyLayer(SafetyConfig())
-    layer._acc = {1: -8.0}
+    layer._acc, layer._ca_ids = {1: -8.0}, {1}
     x = next(layer._poses(car(1, 20.0, 0.0, v=8.0), {}))[0]
     assert x[-1] == pytest.approx(20.0 + 8.0 ** 2 / 16.0)  # stops after 4 m, then held (no reversing)
     assert np.all(np.diff(x) >= -1e-9)

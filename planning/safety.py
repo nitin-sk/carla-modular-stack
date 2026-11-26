@@ -65,7 +65,15 @@ class SafetyConfig:
     # the prediction stops at zero speed. Everyone else keeps the planner's predictor (CV / lane-following).
     lead_accel_prediction: bool = True
     accel_window_s: float = 0.25
-    accel_threshold: float = -1.0  # [m/s²]
+    # −1.0 in update (a); −3.5 in update (a, ii): the smallest threshold that passes the smoke 2 dip replay
+    # (−3.4 m/s² for 0.25 s, then recovering) with the 1-D crash onsets at −8 m/s² unchanged (3.0 / 2.0 m). Cost: a
+    # lead braking at −3 m/s² is predicted at constant velocity again (scripts/diag/braking_lead_1d.py).
+    accel_threshold: float = -3.5  # [m/s²]
+    # D-048 update (a, ii): CA only for the in-lane lead (in_lane_lead's selection). Crossing and adjacent cars stay on
+    # the planner's predictor: in smoke 2 their speed dips (≈ −3.4 m/s² for 0.25 s, then recovering) were false alarms.
+    accel_lead_only: bool = True
+    # (i) persistence: CA needs the estimate below the threshold in this many consecutive ticks (1 = no persistence)
+    accel_persist_ticks: int = 1
 
 
 def choose_profile(ttcs, min_index: int = 0) -> int:
@@ -103,24 +111,41 @@ def in_path_pedestrian(p: Track, traj: Trajectory, ego: EgoState, bev: BEV | Non
     return bool(on_road[0]) or not bool(inside[0])
 
 
+def _lead_track(info: dict, objects: list[Track], ego_half_length: float = 2.45, lane_half_width: float = 1.75,
+                ego: EgoState | None = None) -> tuple[Track | None, float]:
+    """The nearest vehicle ahead in our lane and its bumper gap [m], judged physically with the lattice's lane
+    reference (D-036). Without a lane reference: in the ego frame if `ego` is given (as `_relevant` does), else none."""
+    lane = info.get("lane_ref")
+    best: tuple[Track | None, float] = (None, math.inf)
+    for o in objects:
+        if o.kind != "vehicle":
+            continue
+        if lane:
+            if o.id not in lane["objects"]:
+                continue
+            rel_s, d = lane["objects"][o.id]
+            lat = d - lane["ego_d"]
+        elif ego is not None:
+            dx, dy = o.x - ego.x, o.y - ego.y
+            cy, sy = math.cos(ego.yaw), math.sin(ego.yaw)
+            rel_s, lat = cy * dx + sy * dy, -sy * dx + cy * dy
+        else:
+            continue
+        if rel_s > 0.0 and abs(lat) < lane_half_width:
+            gap = rel_s - ego_half_length - o.length / 2.0
+            if gap < best[1]:
+                best = (o, gap)
+    return best
+
+
 def in_lane_lead(info: dict, objects: list[Track], ego_half_length: float = 2.45,
                  lane_half_width: float = 1.75) -> tuple[float, float]:
     """LOGGING ONLY (D-048 update): bumper gap [m] and speed [m/s] of the nearest vehicle ahead in our lane, judged
     physically with the lattice's lane reference (D-036); (nan, nan) if there is none or no lane reference. Reads its
-    inputs, never modifies them; nothing in planning or control uses it."""
-    lane = info.get("lane_ref")
-    if not lane:
-        return math.nan, math.nan
-    best = (math.inf, math.nan)
-    for o in objects:
-        if o.kind != "vehicle" or o.id not in lane["objects"]:
-            continue
-        rel_s, d = lane["objects"][o.id]
-        if rel_s > 0.0 and abs(d - lane["ego_d"]) < lane_half_width:
-            gap = rel_s - ego_half_length - o.length / 2.0
-            if gap < best[0]:
-                best = (gap, math.hypot(o.vx, o.vy))
-    return best if best[0] < math.inf else (math.nan, math.nan)
+    inputs, never modifies them. The same selection (`_lead_track`) picks the one vehicle that gets constant-
+    acceleration prediction in the safety layer (D-048 update (a, ii))."""
+    o, gap = _lead_track(info, objects, ego_half_length, lane_half_width)
+    return (gap, math.hypot(o.vx, o.vy)) if o is not None else (math.nan, math.nan)
 
 
 class TTCSafetyLayer:
@@ -132,12 +157,24 @@ class TTCSafetyLayer:
         self._clear = 0
         self._vhist: dict[int, list[tuple[float, float]]] = {}  # id → [(t, speed)] for the acceleration estimate
         self._acc: dict[int, float] = {}
+        self._below: dict[int, int] = {}  # id → consecutive ticks with the estimate below the threshold
+        self._ca_ids: set[int] = set()  # vehicles predicted with constant acceleration this tick
         self.debug: dict = {}
 
     # ---- public ------------------------------------------------------------------------------------------------
     def check(self, traj: Trajectory, bev: BEV | None, tracks: list[Track], ego: EgoState) -> Trajectory:
         c = self.cfg
         self._update_accel(tracks, ego.t)
+        lead, _ = _lead_track(traj.info, tracks, c.ego_half_length, c.lane_half_width, ego)
+        self._select_ca(lead)
+        lead_dbg = {"lead_id": None if lead is None else lead.id,
+                    "lead_accel": self._acc.get(lead.id, math.nan) if lead is not None else math.nan}
+        try:
+            return self._check(traj, bev, tracks, ego, c)
+        finally:
+            self.debug.update(lead_dbg)  # logging only: the estimate the layer itself used (NaN if none)
+
+    def _check(self, traj, bev, tracks, ego, c) -> Trajectory:
         s0 = project(traj.xy, traj.s, (ego.x, ego.y)).s
         objs = self._relevant(tracks, ego, traj)
         tmax = _prediction_cutoffs(objs, bev, ego, c.horizon) if objs else {}
@@ -188,14 +225,26 @@ class TTCSafetyLayer:
             if len(h) >= 3 and h[-1][0] - h[0][0] >= 0.15:
                 ts, vs = np.array(h).T
                 self._acc[o.id] = float(np.polyfit(ts - ts[-1], vs, 1)[0])
+            a = self._acc.get(o.id)
+            self._below[o.id] = self._below.get(o.id, 0) + 1 if a is not None and a < c.accel_threshold else 0
         for k in [k for k, h in self._vhist.items() if h[-1][0] < t - 1.0]:
             del self._vhist[k]
+            self._below.pop(k, None)
+
+    def _select_ca(self, lead: Track | None) -> None:
+        """Which vehicles get constant-acceleration prediction this tick: clearly braking (estimate below the
+        threshold for accel_persist_ticks ticks), and with accel_lead_only only the in-lane lead (update (a, ii))."""
+        c = self.cfg
+        cand = {i for i, n in self._below.items() if n >= c.accel_persist_ticks and i in self._acc}
+        if c.accel_lead_only:
+            cand &= {lead.id} if lead is not None else set()
+        self._ca_ids = cand if c.lead_accel_prediction else set()
 
     def _poses(self, o: Track, tmax: dict[int, float]):
-        """The planner's predictor, except for a clearly braking vehicle: constant acceleration, held at standstill."""
-        c = self.cfg
+        """The planner's predictor, except for the vehicles in `_ca_ids` (the clearly braking in-lane lead): constant
+        acceleration, held at standstill."""
         a = self._acc.get(o.id)
-        if not (c.lead_accel_prediction and o.kind == "vehicle" and a is not None and a < c.accel_threshold):
+        if o.id not in self._ca_ids or a is None:
             yield from _predicted_poses(o, self.t, tmax)
             return
         v = math.hypot(o.vx, o.vy)

@@ -6,11 +6,13 @@ thresholds on their own, not the stack's: the real ones differ. The B3 tick logs
 the real measurement.
 
 Prints, for each speed: the first override and the minimum bumper gap per start gap, and the crash onset = the
-largest start gap (0.5 m scan, 0.5–40 m) that ends in contact.
+largest start gap (0.5 m scan, 0.5–40 m) that ends in contact; then the crash onset for gentler lead braking
+(−3/−4/−6/−8 m/s²), which shows the cost of the −3.5 m/s² threshold (D-048 update (a, ii)).
 
 Usage (repo root):
   python scripts/diag/braking_lead_1d.py            # with constant-acceleration prediction (D-048 update a)
   python scripts/diag/braking_lead_1d.py --no-ca    # the layer before (a): constant-velocity prediction only
+  python scripts/diag/braking_lead_1d.py --threshold -1.0   # update (a) as first built (before (a, ii))
 """
 
 import argparse
@@ -37,11 +39,14 @@ def straight_traj(x0: float, v0: float, length: float = 300.0) -> Trajectory:
                       info={"t_plan": t, "v_plan": vp, "s_plan": v0 * t})
 
 
-def sim(gap: float, v: float, ca: bool, a_lead: float = 8.0) -> tuple[tuple | None, float]:
-    layer = TTCSafetyLayer(SafetyConfig(lead_accel_prediction=ca))
+def sim(gap: float, v: float, ca: bool, a_lead: float = 8.0, thr: float | None = None) -> tuple[tuple | None, float]:
+    cfg = SafetyConfig(lead_accel_prediction=ca)
+    if thr is not None:
+        cfg.accel_threshold = thr
+    layer = TTCSafetyLayer(cfg)
     xe, ve, xl, vl = 0.0, v, gap + 4.9, v
     first, gmin = None, math.inf
-    for k in range(int(12 / DT)):
+    for k in range(int(15 / DT)):
         t = k * DT
         lead = [Track(id=1, x=xl, y=0.0, vx=vl, vy=0.0, length=4.9, width=2.1, kind="vehicle")]
         b = BEV(grid=np.zeros((1, 10, 10), np.float32), resolution=0.5, channels=("vehicles",), objects=lead)
@@ -59,24 +64,31 @@ def sim(gap: float, v: float, ca: bool, a_lead: float = 8.0) -> tuple[tuple | No
     return first, gmin
 
 
-def crash_onset(v: float, ca: bool) -> float | None:
-    crash = [g for g in np.arange(0.5, 40.01, 0.5) if sim(g, v, ca)[1] < 0]
+def crash_onset(v: float, ca: bool, a_lead: float = 8.0, thr: float | None = None) -> float | None:
+    crash = [g for g in np.arange(0.5, 40.01, 0.5) if sim(g, v, ca, a_lead, thr)[1] < 0]
     return float(max(crash)) if crash else None
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-ca", action="store_true", help="constant-velocity prediction only (before D-048 (a))")
+    ap.add_argument("--threshold", type=float, default=None, help="accel_threshold [m/s²] (default: SafetyConfig's)")
     a = ap.parse_args()
-    ca = not a.no_ca
-    print(f"constant-acceleration prediction for braking vehicles: {'ON' if ca else 'OFF'}")
+    ca, thr = not a.no_ca, a.threshold
+    shown = thr if thr is not None else SafetyConfig().accel_threshold
+    print(f"constant-acceleration prediction for the braking lead: {'ON' if ca else 'OFF'}"
+          + (f" (threshold {shown} m/s²)" if ca else ""))
     for v in (13.9, 8.3):
         print(f"== ego and lead at {v} m/s; lead brakes at -8 m/s² from t = 0")
         for g in (30, 22.9, 15, 10, 6, 3):
-            f, m = sim(g, v, ca)
+            f, m = sim(g, v, ca, thr=thr)
             print(f"  gap {g:5} m: first override {f}; min gap {'collision' if m < 0 else f'{m:.2f} m'}")
-        on = crash_onset(v, ca)
+        on = crash_onset(v, ca, thr=thr)
         print(f"  crash onset: start gaps <= {on} m end in contact" if on else "  crash onset: none in 0.5-40 m")
+    print("== crash onset [m] by lead deceleration (ego and lead at the same start speed)")
+    for v in (13.9, 8.3):
+        row = {al: crash_onset(v, ca, al, thr) for al in (3.0, 4.0, 6.0, 8.0)}
+        print(f"  {v} m/s: " + ", ".join(f"-{al:g} m/s²: {on}" for al, on in row.items()))
     return 0
 
 
