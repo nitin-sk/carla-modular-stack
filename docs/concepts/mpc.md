@@ -49,10 +49,22 @@ Steering-rate limit 0.6 rad/s → at most 0.03 rad change per 20 Hz tick.
 2. **Linearising at zero speed** removes steering authority (ė_ψ ∝ v): the model uses max(v_ref, 1 m/s).
 3. **Rate costs must be on the absolute angle** (δ_ff + δ̃), not the correction, or curvature changes along the path
    look like steering effort.
+4. **Path-marched speed reference (D-043).** Walking along the path at the reference speed to find "the speed at step
+   k" never leaves the car's own bonnet at 0.3 m/s: the reference looks flat and the car crawls. Index it by **time**.
+5. **Cascade lag (D-044).** A PID chasing the MPC's own smoothed speed asks for too little from standstill, below
+   CARLA's throttle breakaway. In B2 the PID gets B1's target (the plan 0.5 s ahead) and the MPC only steers.
+6. **One-sample gates (D-045).** `if v_ref[0] <= 0.05: target = 0` fired on plans that started slowly and then
+   accelerated. That's hold brake plus integral reset at every pull-away.
+7. **Better tracking ≠ better driving (D-046).** Track error p95 halved (0.061 → 0.032 m) but DS fell 64.6 → 57.1:
+   on 26370 the car drifted to 0.36 m off the centre while matching its replanned trajectory, and the planner then
+   found no way past a parked car. A tight tracker plus a planner that replans from the measured state may never
+   pull the car back (hypothesis).
 
 ## Explain it in 60 seconds
 "For B2 I replaced pure pursuit with a linear MPC: a kinematic bicycle model in path-error coordinates, linearised
-around the path's own curvature so the feedforward steering is exact, solved as a 103-variable QP with OSQP in about
-a millisecond. It optimises 2 s of steering and acceleration with hard limits on steering angle, steering rate and
+around the path's own curvature so the feedforward steering is exact, solved as a 103-variable QP with OSQP in 2.5 ms
+p50 / 3.4 ms p95 (build + solve, in the simulator). It optimises 2 s of steering and acceleration with hard limits on steering angle, steering rate and
 acceleration, and costs on their rates, which is what improves comfort. Only the first command is applied, then it
-re-plans, exactly like the lattice planner above it."
+re-plans, exactly like the lattice planner above it. In the end I used it for steering only. It halved tracking error
+and lateral jerk but lost 7.5 Driving Score points, mostly on two routes where a small lateral offset left the
+planner with no collision-free way past a parked car."
