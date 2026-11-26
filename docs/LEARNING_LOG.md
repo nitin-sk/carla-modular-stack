@@ -56,3 +56,4 @@
 - **Learned:** 3 of 5 B1 collisions came from behind/side; a slow-down-only layer can't stop a rear-end (36792 again, a different car); constant velocity makes "gentlest safe profile" too gentle for a braking lead (1-D crash onset 14.5 → 3.0 m at 50 km/h with constant acceleration).
 - **Open:** 36792 rear-end after a merge (design limit); tracker items for B4 (noisy 2nd-hit velocity, lane paths, acceleration state).
 - **Next:** smoke 2 for Nitin's review; then the B3 dev run on his go-ahead.
+- **Smoke 2 (same session):** DS identical to smoke 1; override events 6 → 35, mostly 0.5 s holds at standstill: crossing/adjacent cars whose speed dips for 0.25 s (−2 to −3.4 m/s²) without braking trip the constant-acceleration prediction. Open question for Nitin: restrict (a) to the in-lane lead and/or require persistence.
