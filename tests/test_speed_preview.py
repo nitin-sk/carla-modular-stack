@@ -89,3 +89,35 @@ def test_mpc_pid_target_is_the_plan_half_a_second_ahead_like_pure_pursuit(v0, ob
     tp, vp = np.asarray(tr.info["t_plan"]), np.asarray(tr.info["v_plan"])
     assert mpc.debug["v_target"] == pytest.approx(float(np.interp(0.5, tp, vp)), abs=1e-6)
     assert mpc.debug["v_target"] == pytest.approx(pp.debug["v_target"], abs=0.05)
+
+
+def _plan_traj(t_plan, v_plan, length=60.0):
+    from core.types import Trajectory
+
+    xs = np.arange(-2.0, length, 0.5)
+    v = np.interp(xs.clip(0), np.cumsum(np.r_[0.0, np.diff(t_plan) * v_plan[:-1]]), v_plan)
+    return Trajectory(xy=np.column_stack([xs, np.zeros_like(xs)]), s=xs - xs[0], v=v,
+                      info={"t_plan": np.asarray(t_plan), "v_plan": np.asarray(v_plan)})
+
+
+@pytest.mark.parametrize("fix", [False, True])
+def test_a_slow_first_sample_does_not_zero_the_speed_target(fix):
+    """smoke 4 (D-045): the MPC set v_target = 0 whenever the plan's speed at t = 0.2 s was ≤ 0.05, although the plan
+    accelerated right after; at standstill that applied the hold brake and reset the integral every such tick (both
+    B2 configs; with the stop fix also while rolling). Pure pursuit has no such gate. Same target as B1: plan(0.5 s)."""
+    t = np.arange(0.0, 5.01, 0.1)
+    v = np.clip(1.2 * (t - 0.18), 0.0, 6.0)  # starts slowly: v(0.2) ≈ 0.02, v(0.5) ≈ 0.38
+    tr = _plan_traj(t, v)
+    mpc = MPCController(MPCConfig(no_throttle_when_stopping=fix), GEOM)
+    ctrl = mpc.step(tr, EgoState(x=0.0, y=0.0, yaw=0.0, speed=0.0, t=0.0, speed_limit=8.33))
+    assert mpc.debug["v_target"] == pytest.approx(float(np.interp(0.5, t, v)), abs=1e-6)
+    assert ctrl.brake == 0.0 and ctrl.throttle > 0.0
+
+
+@pytest.mark.parametrize("fix", [False, True])
+def test_a_plan_that_really_stops_still_holds_the_brake(fix):
+    t = np.arange(0.0, 5.01, 0.1)
+    v = np.clip(0.04 - 0.5 * t, 0.0, None)  # already ~stopped, stays stopped
+    mpc = MPCController(MPCConfig(no_throttle_when_stopping=fix), GEOM)
+    ctrl = mpc.step(_plan_traj(t, v), EgoState(x=0.0, y=0.0, yaw=0.0, speed=0.0, t=0.0, speed_limit=8.33))
+    assert mpc.debug["v_target"] < 0.05 and ctrl.throttle == 0.0 and ctrl.brake > 0.0

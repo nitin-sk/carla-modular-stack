@@ -222,10 +222,13 @@ class MPCController:
         self._delta_prev, self._a_prev = delta, a_cmd
         steer = float(np.clip(delta / g.max_steer, -1.0, 1.0))
         if c.pid_target == "reference":
-            v_plan = float(v_ref[min(c.speed_preview, N)])
-        elif c.pid_target != "mpc":
+            # D-045: exactly B1's target (the plan 0.5 s ahead), with no gate on the first sample: a plan that really
+            # stops is ≈ 0 there, so the PID's hold brake / stop fix still engage; one that starts slowly is not zeroed
+            v_target = max(float(v_ref[min(c.speed_preview, N)]), 0.0)
+        elif c.pid_target == "mpc":
+            v_target = max(float(v_plan), 0.0) if float(v_ref[0]) > 0.05 else 0.0
+        else:
             raise ValueError(f"pid_target must be 'reference' or 'mpc', not {c.pid_target!r}")
-        v_target = max(float(v_plan), 0.0) if float(v_ref[0]) > 0.05 else 0.0
         throttle, brake = self._lon(v_target, ego.speed)
         self.debug = {"v_target": v_target, "lookahead": float("nan"), "delta": delta, "a_cmd": a_cmd,
                       "cte_rear": e_y0, "e_psi": e_psi0, "solve_ms": (time.perf_counter() - t0) * 1e3,
