@@ -565,6 +565,7 @@ Sources: `results/analysis/b2_dev/a3_compare_control_vs_b1_dev_v4/` (a1 is super
 **Interview soundbite:** "Swapping pure pursuit for an MPC halved my tracking error and lateral jerk but cost 7.5 Driving Score points. Almost all of that came from two routes where a 35 cm offset left the planner with no collision-free way past a parked car. A better controller doesn't help if the planner can't get out of a tight spot."
 **Evidence (in repo):** `docs/evidence/B2_dev_compare_b1v4_b2mpconly_b2.md` (aggregate scores, per-route table, controller metrics, smoke 5).
 **Outcome (Nitin, Phase 2 gate):** gate approved; option (a) chosen, see D-047. The drift hypothesis goes to future work, untested.
+**Which run is "B2" (Nitin, held-out review):** the reported B2 is **`b2_dev_mpc_only`** (`configs/b2_mpc_only.yaml`, commit ab7ecf4), and the held-out B2 (`b2_heldout`) uses the same config and commit. Why: the experiment matrix requires each row to change exactly one thing, and `mpc_only` changes only the lateral controller vs B1 (MPC steering, speed PID unchanged, D-044). `b2_dev` adds a second change (the stop fix in the speed controller), so it is a variant, not the matrix row. The choice follows the one-change rule, not the score (`mpc_only` also scored higher, 57.10 vs 52.90).
 
 ## D-047: B3 = B1 v4 + safety layer; B2 is a side branch (Phase 3)
 **Context:** D-046. On dev20 × 3 seeds, B2 (MPC steering) scored lower than B1 (DS 57.1 vs 64.6) despite better tracking. B2's stop fix removed creep and overshoot but lost a further 4.2 DS.
