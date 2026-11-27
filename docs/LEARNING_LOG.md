@@ -64,3 +64,9 @@
 - **Learned:** in its first 0.25 s a real gentle brake looks exactly like the scenario-controller dip; any filter that rejects the dip either waits (costs onset) or ignores gentle braking (−3 m/s² onset back to 15.0 m). Real lead_accel estimates span −1 to −25 m/s².
 - **Open:** accept −3.5 for the B3 freeze? (question for Nitin in D-048.)
 - **Next:** on Nitin's answer, freeze B3 and run the B3 dev run (dev20 × 3 seeds, b1_dev_v4 settings).
+
+## 2026-11-26 (4): B3 frozen (D-049) and B3 dev run
+- **Ran:** extreme lead_accel check (real near-instant stops in queues, harmless); b3_dev dev20 × 3: DS 63.88 ± 4.00 (B1 v4 64.64 ± 1.56); collisions/km 1.15 → 0.97; no stalls under override.
+- **Learned:** an override counter needs hysteresis at the horizon edge too (26023 s1: 247 one-tick events); the lead gap almost never goes below the 1-D crash onset above 5 m/s.
+- **Open:** horizon-edge flicker; 10791 red lights under B3; first seed-argument mistake (run_matrix wants "0 1 2").
+- **Next:** Nitin's review of B3; then the held-out plan and the Phase 3 gate.
