@@ -78,3 +78,13 @@ all 3 b1_dev seeds (RC ≈ 52–54 %); in one smoke run it swerved into the onco
 Scoring is unaffected (collisions use the physical mesh: B0 has 0 collisions with them in 60 dev route-runs).
 **How we treat it:** fixed in our oracle (D-034, `bev/parked.py`): parked meshes are stationary vehicles with the
 measured model dimensions. Official scoring unchanged.
+
+## KI-5: Traffic cars stop at −15 to −25 m/s² in queues (beyond physical braking)
+**What:** CARLA traffic cars (and HardBreakRoute's lead) in stop-and-go queues go from ~6 m/s to < 1 m/s in about
+0.3 s, then pull away again. Measured from the oracle's get_velocity as the safety layer's 0.25 s speed slope (D-048):
+in smoke 3, 134 episodes below −10 m/s², minimum −25.6 m/s² (22983); in b3_dev, 2.22 % of in-lane-lead ticks with an
+estimate are below −10 m/s². Real cars brake at about −10 m/s² at most (tyre friction ≈ 1 g).
+**Impact here:** none on B3 behaviour (the prediction stops at zero, where the lead really stops; no override in any
+of the 134 episodes). **Realism claims:** following in dev20 queues is harder than in real traffic in this one respect,
+so don't present the braking-lead numbers as real-world stopping behaviour. **B4 tracker:** a constant-acceleration
+state must tolerate these near-instant stops (process noise / acceleration limits tuned on real values would lag them).

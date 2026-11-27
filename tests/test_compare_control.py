@@ -95,3 +95,14 @@ def test_override_and_collisions_per_km_from_ticks_and_results(tmp_path):
     a = js["aggregate"]["R"]
     assert a["override_events_per_km"] == 10.0 and a["collisions_per_km"] == 5.0
     assert a["override_reasons"] == '{"merge_side": 2}' and a["safety_ms_p95"] == 0.5
+
+
+def test_merged_count_joins_overrides_less_than_half_a_second_apart():
+    from eval.compare_control import merged_override_count
+
+    t = [i * 0.05 for i in range(40)]
+    flicker = [i % 2 for i in range(20)] + [0] * 20  # 10 one-tick events 0.1 s apart → 1 episode
+    assert merged_override_count(flicker, t) == 1
+    two = [1] * 3 + [0] * 10 + [1] * 2 + [0] * 25  # gap 0.55 s (11 ticks after the last on-tick) → 2
+    assert merged_override_count(two, t) == 2
+    assert merged_override_count([0] * 40, t) == 0

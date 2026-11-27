@@ -1,5 +1,5 @@
 # B3 dev run vs B1 v4 (dev20 × seeds 0–2, bench2drive_0.0.4_val.xml, PRIVILEGED)
-Sources: `results/b3_dev` (finalized; code fda0e1f, D-049), `results/b1_dev_v4`; `eval/compare_control.py` → `results/analysis/b3_dev/compare_control_b1v4`.
+Sources: `results/b3_dev` (finalized; code fda0e1f, D-049), `results/b1_dev_v4`; `eval/compare_control.py` → `results/analysis/b3_dev/compare_control_b1v4_merged` (adds the merged override count).
 
 | | B1 v4 | B3 |
 |---|---|---|
@@ -7,12 +7,13 @@ Sources: `results/b3_dev` (finalized; code fda0e1f, D-049), `results/b1_dev_v4`;
 | DS seed 0 / 1 / 2 | 65.74 / 62.85 / 65.32 | 65.26 / 59.38 / 67.02 |
 | km driven | 5.207 | 5.163 |
 | collisions / km (count) | 1.152 (6) | 0.968 (5) |
-| override events / km (count) | 0 | 53.7 (277); 5.8 (30) without 26023 s1 |
+| override events / km, raw (count) | 0 | 53.7 (277); 5.8 (30) without 26023 s1 |
+| override events / km, merged < 0.5 s (count) | 0 | 14.3 (74); 26023 s1: 47 |
 | moving time under override | 0 | 1.3 % |
 | safety p95 / stack p95 [ms] | – / 63.5 | 1.45 / 63.3 |
 
 Overrides by reason: merge_side 259 (247 on 26023 s1), front 13, pedestrian_in_path 4, crossing 1. Stalls (≥ 5 s standstill under override): none.
-**26023 s1 flicker:** 247 one-tick events while the ego is stopped. A car at the 4 s horizon edge makes ttc_planned alternate 4.0 / ∞ every tick, so each re-entry counts as a new event. DS there 57.9 → 56.25 (RC 63.8 → 56.3, both TickRuntime).
+**26023 s1 flicker (D-049 known issue):** 247 one-tick events while the ego is stopped. Every profile conflicts with an adjacent car at 1.1–1.8 s; at standstill the profiles are nearly equal, `choose_profile` returns 0, and the `k == 0` branch resets the hold, so the hysteresis is defeated. DS there 57.9 → 56.25 (RC 63.8 → 56.3, both TickRuntime).
 Routes with |mean ΔDS| ≥ 3, per seed (B1 → B3):
 - 36792: 60/100/60 → 60/60/60 (s1: a rear-end collision B1 didn't have; same merge-behind mechanism as D-048).
 - 25134: 100/49.7/83.6 → 91.7/39.1/83.6 (s0, s1: TickRuntime with lower RC).
