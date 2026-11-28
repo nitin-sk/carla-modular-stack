@@ -704,3 +704,97 @@ The two events not in smoke 1, both `front` → `hold`, both CA on an in-lane le
 1. **Planner limits (the main source of lost DS).** 95 % of B1's held-out DS loss is not finishing (TickRuntime 65 %, blocked 30 %; `docs/evidence/phase3_gate.md`). 19 routes never leave the start (RC < 1 %, the same in B3; B0 reaches 71 % RC on them). (a) **ParkingExit / close-quarters deadlock** (6 routes; D-046): stopped within ~5 m of a stationary vehicle, no lattice candidate passes the collision check and the emergency stop holds forever. (b) **No oncoming-lane passing** (11 *TwoWays routes: construction, door opening, accident, parked obstacle): the lattice won't borrow the oncoming lane to pass a blocking obstacle, so it waits until the timeout. Any fix is a new planner version with its own D-entry, kept out of B3/B4 so B3 → B4 still changes only perception.
 2. Safety layer: the standstill flicker (D-049 known issue), and rear-ends after merges (36792), which a slow-down-only layer can't prevent.
 3. MPC drift hypothesis (D-046/D-047), untested.
+
+## D-051: B4 learned BEV, design proposal (Phase 4) **[PROPOSED, waiting for Nitin's approval]**
+**Context:** B4 = B3 with ground-truth perception replaced by a model trained on (sensor frame, oracle BEV) pairs. Headline question: how much DS is lost, and which channel errors cause which failures (RQ2), and whether offline IoU predicts it (RQ3). Constraints: 12 GB VRAM with CARLA at ~9 GB, so collect first and train with CARLA stopped. Project data under 250 GB (427 GB free now; results 6.5 GB). PyTorch 2.11 cu128 works in `av` (sm_120), so in-process inference is possible (D-001; no server needed).
+
+### 1. What the model predicts
+The oracle grid is 8 channels on 160 × 96 cells at 0.5 m (64 m ahead, 16 m behind, ±24 m). Seven come from the world, one from navigation:
+| channel | source in the oracle | B4 proposal |
+|---|---|---|
+| drivable, lane_lines, same_direction | HD map (static) | **learned** (RQ2 asks about noisy lanes) |
+| vehicles, pedestrians | actors | **learned** |
+| tl_stop (red/yellow light stop lines), stop_sign | lights, signs | **learned** |
+| route | the dense route the agent holds | **not learned**: rasterised exactly as now. It is a navigation input, not perception, and `dense_route` stays privileged in B4 too |
+So the model outputs 7 channels and B4's grid still has all 8, which keeps the planner unchanged. **Question 1 for Nitin:** you asked for "the same 8 channels"; I propose 7 learned + route rasterised. Learning the route from sensors would be predicting an input.
+
+### 2. Sensors (deviation from the original "LiDAR-first" plan)
+LiDAR alone can't produce three of the channels. CARLA's ray-cast LiDAR has no colour, and its intensity depends only on distance, so it can't see light colour (tl_stop), paint (lane_lines) or sign faces (stop_sign). Proposed rig (Bench2Drive SENSORS track allows it):
+- **1 LiDAR** on the roof (64 channels, 85 m, 20 Hz): vehicles, pedestrians, drivable (ground vs kerb height).
+- **4 wide cameras** (front / left / right / rear, 110° FOV, 640 × 360): ground-plane texture via inverse perspective mapping (IPM, a fixed homography per camera; no learned depth), for lane lines, drivable area and stop lines.
+- **1 front narrow camera** (60° FOV, 960 × 480): traffic-light colour and stop signs, which stand above the ground and IPM distorts.
+**Question 2 for Nitin:** OK to use cameras from the start? LiDAR still carries the objects.
+
+### 3. Model (kept simple): early-fusion BEV U-Net
+- **Inputs on the 160 × 96 grid (about 9 channels):** LiDAR rasterised into pillars (max height, min height, log density, occupancy in 3 height bands), plus the four cameras' IPM RGB fused into one ground image and its valid mask.
+- **Network:** a standard 4-level U-Net, base width 32 (~8 M parameters). A small CNN (ResNet-18, ImageNet-pretrained, a ~45 MB download) reads the narrow front image and conditions the bottleneck (FiLM). That's how "the light is red" reaches the stop-line cells.
+- **Output:** 7 sigmoid channels. Loss: BCE + Dice per channel, weighted for small classes (pedestrians).
+- **Why not Lift-Splat or BEVFormer:** learned depth / attention is much harder to train and debug on a laptop, and IPM + LiDAR covers our channels. Lift-Splat stays the stretch goal.
+- **Labels:** full ground truth, including occluded actors. Occlusion then shows up as a failure cause instead of being hidden by a visibility mask.
+
+### 4. Dataset
+- **Collector** (`perception/collect_data.py`): saves sensors + the oracle BEV + the oracle object list every 10 ticks (2 Hz, which reduces correlation between frames).
+  - (A) Bench2Drive's `routes_training.xml` (90 routes, Town12) driven by **B3** inside the evaluator, so the scenarios (cones, accidents, crossing pedestrians, parked obstacles) appear and the driving matches B4's.
+  - (B) Traffic Manager autopilot with random spawns, traffic density and weather in Town01–07, 10HD, 11 and 15, for map and weather variety.
+- **Validation (held-out town):** `routes_validation.xml` (20 routes, Town13) driven by B3. No Town13 frames in training, so the 41 Town13 evaluation routes are an unseen-town slice.
+- **Never in training:** any of the 220 evaluation routes.
+- **Caveat:** Town12 is both a training town and 130 of the 220 evaluation routes (same roads, different routes). That's the normal Bench2Drive protocol, but Town12 IoU will look better than Town13's, so they're reported separately.
+- **Size:** about 0.6 MB per frame (4 × 55 KB JPEG + 90 KB narrow JPEG + ~240 KB LiDAR float16 + ~20 KB labels).
+
+| frames | split | raw | training cache (model inputs, float16) | total |
+|---|---|---|---|---|
+| **100 k (proposed)** | ~60 k (A) + ~30 k (B) + ~10 k validation | ~60 GB | ~45 GB | **~105 GB** |
+| 60 k (fallback) | | ~36 GB | ~27 GB | ~63 GB |
+100 k frames at 2 Hz = ~14 h of simulated driving. Wall time depends on how fast CARLA runs with 6 sensors: TBD, measured in a 1-route pilot. At 0.5× real time it's ~28 h; if it's below ~0.3×, drop to 60 k. **Question 3 for Nitin:** the 100 k frame budget (~105 GB, project total ~150 GB).
+
+### 5. Training (CARLA stopped)
+AMP FP16, batch 32, AdamW, cosine LR, ~30 epochs, augmentation (brightness, small yaw jitter of the whole sample), and the best checkpoint chosen by mean IoU on Town13. Throughput is TBD, measured in the first epoch; rough estimate 2–5 h for the full run. Thresholds are set per channel on Town13 validation only, never from closed-loop results.
+
+### 6. From grid to objects, and the tracker's three open items (D-048)
+- **Detections:** vehicle blobs (connected components of the thresholded channel) → oriented boxes by PCA, sizes clamped to measured car dimensions. Pedestrian blobs → 1 m footprints. If blobs merge in queues (measured offline as merge rate), add one vehicle-centre heatmap head to split them.
+- **(1) Noisy second-hit velocity:** start velocity at 0 with a large covariance instead of a two-point finite difference, and output velocity only after 3 updates; until then the track is predicted as static. Test first: noisy positions (σ 0.15 m) and a velocity-error bound after N hits.
+- **(2) `paths=()`:** run `lane_paths` on every tracked vehicle, the same function and map as B3's oracle, so B3 → B4 doesn't change the prediction method (D-032). This uses the HD map. **Question 4 for Nitin:** add `hd_map` to the privileged vocabulary (D-015) and label B4 with it.
+- **(3) Acceleration:** a constant-acceleration Kalman filter, state [x, y, vx, vy, ax, ay], with process noise high enough to follow the measured −15 to −25 m/s² stops (KI-5). The safety layer is unchanged: it still estimates acceleration from the speed history it receives. Offline check before B4: replay the Town13 validation set through detection + tracker and compare the in-lane-lead `lead_accel` distribution with B3's (2.83 / 4.90 / 2.22 % in the −1 to −3.5 / below −3.5 / below −10 bands). Much more jitter means more false alarms.
+
+### 7. How B4 differs from B3
+`configs/b4.yaml` = `b3.yaml` with two changes only:
+- `bev.type: learned` (checkpoint path and thresholds as params; the provider declares its sensors);
+- `privileged: [gt_ego_pose, dense_route, speed_limit, hd_map]` (oracle_bev removed).
+Planner, safety layer and controller code paths are identical to fda0e1f; the config diff is stored with the results. Logging-only addition: the oracle BEV is also computed every tick, for per-tick IoU, object recall and the failure analysis. A test checks that it doesn't change behaviour (same pattern as the lead columns).
+
+### 8. Evaluation plan
+1. **Offline (Town13 validation; Town12 and others reported separately):** per-channel IoU; vehicle / pedestrian recall and precision by distance band (0–10, 10–20, 20–40, > 40 m); object-level matches (centre within 1.5 m); tracker velocity error; the `lead_accel` jitter comparison.
+2. **Next to CARLA:** model latency p50 / p95 (warm) and peak VRAM; stack p95 vs B3's 63.3 ms.
+3. **Closed loop:** smoke (the same 8 routes), then dev20 × 3 seeds, then held-out 200 at seed 0. Reported as DS ± std, paired per-route ΔDS **B4 − B3** with a bootstrap CI, collisions/km, raw and merged override events/km, infractions by type, and the Town13 (unseen) vs Town12 slices.
+4. **Failure analysis (RQ2, `eval/failure_analysis.py`):** for each infraction, compare learned and oracle BEV in the preceding 3 s and label the cause (missed object, false positive, object misplaced, occlusion, wrong light state, lane error). Produce a cause × infraction table.
+5. **RQ3:** per-route online IoU vs per-route ΔDS (scatter + Spearman), per channel.
+6. **Optional (if time allows):** channel-swap ablations on dev20 seed 0 (learned everything except one channel taken from the oracle), which attribute DS loss to channels causally.
+
+### 9. Risks
+| risk | effect | mitigation |
+|---|---|---|
+| traffic lights are small at 30–50 m | red-light infractions dominate B4 | narrow camera; recall by distance; fallback: a dedicated light-state classifier (own D-entry) |
+| IPM assumes a flat road | lane / stop-line errors on slopes | LiDAR ground height in the inputs; report IoU by slope if needed |
+| sensors slow CARLA or exceed VRAM | collection too slow, or OOM next to CARLA | 1-route pilot measures FPS and VRAM first; lower resolution or fewer frames |
+| blobs merge in queues | wrong object count and sizes | measure offline; vehicle-centre heatmap head |
+| tracker jitter → safety-layer false alarms | override flicker, stalls | offline `lead_accel` replay check before closed loop |
+| data comes from B3's driving | B4 drives into states the data never showed | accepted and noted (a DAgger-style issue); failure analysis will show it |
+| Town12 overlap | optimistic Town12 IoU | Town13 unseen slice reported separately |
+| the stack is already over 50 ms at p95 | the budget claim weakens | synchronous mode has no hard deadline; report per-module latency honestly |
+
+### 10. Steps and rough time
+| step | work (sessions) | unattended compute |
+|---|---|---|
+| 1. sensor rig + collector, test-first; 1-route pilot (FPS, VRAM, MB/frame) | 1 | ~1 h |
+| 2. full collection (A + B + validation) | – | ~20–35 h (TBD after pilot) |
+| 3. dataset, LiDAR pillars, IPM, cache (unit tests for the projections) | 1 | ~2 h cache build |
+| 4. model + training loop; first training run | 1 | 2–5 h |
+| 5. offline evaluation (IoU, recall by distance, blob merge rate) | 0.5 | <1 h |
+| 6. detections + tracker fixes (1)–(3), test-first; `lead_accel` replay check | 1 | <1 h |
+| 7. `bev/learned.py`, b4.yaml, latency / VRAM next to CARLA, oracle-logging test | 0.5–1 | <1 h |
+| 8. smoke, then B4 dev20 × 3 seeds | 0.5 | ~3–6 h |
+| 9. held-out 200, seed 0 | – | ~10–20 h |
+| 10. failure analysis, RQ3, concept note `learned_bev.md`, Phase 4 gate | 1–1.5 | – |
+| **total** | **~7–8 sessions** | **~40–70 h** |
+
+**Decisions needed before building:** questions 1–4 above, plus the ResNet-18 download (~45 MB) and the camera deviation from the original Phase 4 plan.
