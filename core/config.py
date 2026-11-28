@@ -23,6 +23,7 @@ PRIVILEGED = {
     "dense_route": "dense 1 m route (D-007)",
     "speed_limit": "posted speed limit from the simulator",
     "oracle_bev": "oracle BEV from simulator ground truth",
+    "hd_map": "HD map from the simulator (map channels, stop lines, lane-following prediction; D-051)",
 }
 
 
@@ -47,6 +48,8 @@ class AgentConfig:
     # since the tick started, so every configuration spends the same real time per tick (D-031: on large maps,
     # agent wall time per tick changes scenario outcomes). Actual compute time and overruns are logged per tick.
     tick_budget_ms: float = 0.0
+    # Phase 4 data collection (D-051): perception/collect_data.CollectConfig params; None = off (B0-B3 unchanged)
+    collect: dict[str, Any] | None = None
 
     def __post_init__(self):
         unknown = set(self.privileged) - set(PRIVILEGED)

@@ -34,6 +34,7 @@ from control.pp_pid import PPPIDConfig, PurePursuitPID, VehicleGeometry
 from core.config import AgentConfig, build_params, load_config, parse_agent_config_arg
 from core.logging import TickLogger, write_summary
 from core.types import BEV, Control, EgoState, Route, SensorFrame
+from perception.collect_data import CollectConfig, Collector, sensor_specs
 from planning.lattice import LatticeConfig, LatticePlanner
 from planning.route import build_route
 from planning.route_follow import RouteFollowConfig, RouteFollower
@@ -130,6 +131,8 @@ class ModularAgent(AutonomousAgent):
             if getattr(bev_cfg, "video", False):
                 self.video = VideoWriter(self.log_dir / f"{self.save_name}_bev.mp4")
         self.ticks = TickLogger(self.log_dir / f"{self.save_name}.csv") if self.cfg.log_every_tick else None
+        self._collect_cfg = build_params(CollectConfig, self.cfg.collect, "collect") if self.cfg.collect else None
+        self.collector = Collector(self._collect_cfg, out, self.save_name) if self._collect_cfg else None
         self._n = 0
         self._abs_cte: list[float] = []
         self._lat: dict[str, list[float]] = {"bev": [], "planner": [], "controller": [], "total": []}
@@ -139,8 +142,9 @@ class ModularAgent(AutonomousAgent):
         self._overruns = 0
 
     def sensors(self):
-        # B0 needs only speed. Every camera costs rendering time (DummyAgent's suite ran at 1.1x real time).
-        return [{"type": "sensor.speedometer", "reading_frequency": 20, "id": "SPEED"}]
+        # B0-B3 need only speed. Every camera costs rendering time (DummyAgent's suite ran at 1.1x real time).
+        # Data collection (D-051) adds one LiDAR and the narrow front camera.
+        return sensor_specs(self._collect_cfg)
 
     def run_step(self, input_data, timestamp):
         t0 = time.perf_counter()
@@ -185,6 +189,8 @@ class ModularAgent(AutonomousAgent):
             self.video.write(render_bev(bev.grid, bev.channels, self.bev.spec, trajectories=cands,
                                         ego_pose=(ego.x, ego.y, ego.yaw),
                                         text=f"t {ego.t:6.1f} s  v {ego.speed:4.1f} m/s  bev {lat['bev']:4.1f} ms"))
+        if self.collector is not None:  # reads only; after the control is decided (D-051)
+            self.collector.step(self._n, input_data, ego, bev, self.route)
         for k, v in lat.items():
             self._lat.setdefault(k, []).append(v)
         self._log_candidates()
@@ -278,6 +284,9 @@ class ModularAgent(AutonomousAgent):
             "latency_ms": {k: {"p50": pct(v, 50), "p95": pct(v, 95), "max": max(v)} for k, v in self._lat.items()},
             "vehicle_geometry": {"source": self._geom_source, **(g.__dict__ if g else {}),
                                  "raw_first_tick": getattr(self, "_geom_raw_first", None)},
+            **({"collect": {"frames": self.collector.n_saved, "bytes": self.collector.bytes_saved,
+                            "save_ms_p50": pct(self.collector.save_ms, 50),
+                            "save_ms_p95": pct(self.collector.save_ms, 95)}} if self.collector else {}),
         })
 
     # ---- helpers -------------------------------------------------------------------------

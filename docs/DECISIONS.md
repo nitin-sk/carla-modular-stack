@@ -705,7 +705,7 @@ The two events not in smoke 1, both `front` → `hold`, both CA on an in-lane le
 2. Safety layer: the standstill flicker (D-049 known issue), and rear-ends after merges (36792), which a slow-down-only layer can't prevent.
 3. MPC drift hypothesis (D-046/D-047), untested.
 
-## D-051: B4 learned BEV, design proposal (Phase 4) **[PROPOSED, waiting for Nitin's approval]**
+## D-051: B4 learned BEV, design (Phase 4) **[APPROVED with Nitin's simplification, see the revision at the end; it supersedes sections 1–3, 4's size, 6's detections and 10]**
 **Context:** B4 = B3 with ground-truth perception replaced by a model trained on (sensor frame, oracle BEV) pairs. Headline question: how much DS is lost, and which channel errors cause which failures (RQ2), and whether offline IoU predicts it (RQ3). Constraints: 12 GB VRAM with CARLA at ~9 GB, so collect first and train with CARLA stopped. Project data under 250 GB (427 GB free now; results 6.5 GB). PyTorch 2.11 cu128 works in `av` (sm_120), so in-process inference is possible (D-001; no server needed).
 
 ### 1. What the model predicts
@@ -798,3 +798,31 @@ Planner, safety layer and controller code paths are identical to fda0e1f; the co
 | **total** | **~7–8 sessions** | **~40–70 h** |
 
 **Decisions needed before building:** questions 1–4 above, plus the ResNet-18 download (~45 MB) and the camera deviation from the original Phase 4 plan.
+**Revision (Nitin's approval with a simplification; supersedes the parts above where they differ):**
+- **Learned:** only the dynamic channels, `vehicles` and `pedestrians`, with a **LiDAR pillar U-Net**; plus **traffic-light state** from a small classifier.
+- **From the HD map** (`hd_map`, the same map access `lane_paths` uses): drivable, lane_lines, same_direction, stop-sign stop lines, and the stop lines of the light affecting us. Route: drawn from the route as now.
+- **Learned map channels** become an optional extra row ("B4-map") only if time allows.
+- **Traffic lights:** a small classifier (ResNet-18, ImageNet-pretrained) on the **front narrow camera** predicts red / yellow / green / none for the light affecting our lane, which is chosen via the HD map: the nearest light whose stop line lies on our route ahead. When it predicts red or yellow, that light's stop line is drawn from the map into `tl_stop`. Other lights' stop lines are not drawn (the oracle draws every red stop line in view; the planner only reacts to stop lines on its route, so this should not change behaviour, to be checked in the offline comparison).
+- **The 4-camera IPM is dropped.** Sensors: 1 LiDAR + 1 front narrow camera.
+- **LiDAR as the leaderboard fixes it:** 64 channels, 85 m, **10 Hz rotation**, 600 k points/s (`agent_wrapper.py`; attributes can't be chosen). At our 20 Hz tick each frame holds half a sweep, about 30 k points, so model inputs **merge the last two half-sweeps**, moving the older one into the current ego frame with the known pose change (gt_ego_pose, already privileged).
+- **Labels:** train on objects with at least a few LiDAR points (a visibility filter, threshold set from the pilot data), but **evaluate recall against all objects**, so occlusion still appears as a failure cause.
+- **Dataset size:** decided by the pilot, starting from **60 k frames**. Per frame: LiDAR (2 half-sweeps, float16) + 1 JPEG + labels.
+- **Privileged vocabulary:** `hd_map` added (approved). B4 = `[gt_ego_pose, dense_route, speed_limit, hd_map]`.
+- **ResNet-18 download approved** (torchvision into the `av` env).
+- **B4 vs B3:** unchanged rule, only `bev.type` and the privileged label differ.
+- **Eval plan:** unchanged, minus map-channel IoU. Adds traffic-light classification accuracy per class and by distance, and red-light infractions as a failure cause.
+
+**Revised steps and rough time:**
+| step | work (sessions) | unattended compute |
+|---|---|---|
+| 1. sensor rig (LiDAR + narrow camera) + collector, test-first; 1-route pilot (FPS, VRAM, MB/frame, visible-object point counts) | 1 | ~1 h |
+| 2. collection, 60 k frames to start (A: Town12 training routes with B3; B: autopilot in other towns; validation: Town13) | – | TBD from the pilot (~10–20 h if the rig runs near 0.5× real time) |
+| 3. dataset + pillar rasteriser + sweep merge + cache (tests for the transforms) | 0.5–1 | ~1 h |
+| 4. LiDAR U-Net (vehicles, pedestrians) + light classifier; training | 1 | 2–4 h |
+| 5. offline evaluation (IoU, recall by distance vs all objects, light accuracy, blob merges) | 0.5 | <1 h |
+| 6. detections + tracker fixes (1)–(3), test-first; `lead_accel` replay check | 1 | <1 h |
+| 7. `bev/learned.py` (learned objects + light, map channels from the HD map), b4.yaml, latency / VRAM, oracle-logging test | 0.5–1 | <1 h |
+| 8. smoke, then B4 dev20 × 3 seeds | 0.5 | ~3–5 h |
+| 9. held-out 200, seed 0 | – | ~10–15 h |
+| 10. failure analysis, RQ3, `learned_bev.md`, Phase 4 gate | 1 | – |
+| **total** | **~6–7 sessions** | **~20–40 h** |
