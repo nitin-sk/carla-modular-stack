@@ -44,8 +44,12 @@ case $ROUTES in /*) ;; *) [ -f "$REPO/$ROUTES" ] && ROUTES="$REPO/$ROUTES" || RO
 case "$OUT" in
   "$REPO"/results/scratch/*) KIND=scratch ;;
   "$REPO"/results/b[0-5]*/*|"$REPO"/results/b[0-5]*) KIND=real ;;
-  *) echo "refusing --out $OUT: use results/scratch/... (tests) or results/b<k>_.../ (real runs)"; exit 2 ;;
+  "$REPO"/data/collect/*) KIND=data ;;  # Phase 4 perception data (D-051): never written twice
+  *) echo "refusing --out $OUT: use results/scratch/... (tests), results/b<k>_.../ (real runs) or data/collect/... (perception data)"; exit 2 ;;
 esac
+if [ "$KIND" = data ] && [ -f "$OUT/results.json" ]; then
+  echo "refusing --out $OUT: collected data already there (D-051)"; exit 2
+fi
 if [ "$KIND" = real ]; then
   [ -n "$CONFIG" ] || { echo "real runs need a config; diagnostics go to results/scratch/"; exit 2; }
   [ -z "${EXTRA_PYTHONPATH:-}" ] || { echo "EXTRA_PYTHONPATH (code injection) is only allowed for results/scratch/"; exit 2; }

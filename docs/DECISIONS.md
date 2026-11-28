@@ -844,3 +844,10 @@ Planner, safety layer and controller code paths are identical to fda0e1f; the co
 - **Disk:** raw ~97 k × 0.26 MB ≈ **25 GB**, training cache ≈ 18 GB, so **~45 GB** (project total ~52 GB of the 250 GB budget).
 - **Source B needs a new script** (`perception/collect_autopilot.py`, test-first): a standalone synchronous 20 Hz world with the same sensors and Collector, the oracle labels via `CarlaDataProvider.set_world`, and the ego lane's next waypoints as the pseudo-route (route channel and light association).
 - **Distribution caveats:** B0 drives differently from B4 (it collides, ignores lights). The labels stay correct, since they come from the oracle at the same tick. Town13 stays unseen in training.
+**Nitin's OK on the collection plan, with adjustments:**
+- B0 as driver approved, **with the contact filter** (drop frames where any object box overlaps the ego footprint).
+- **Source B bigger: ~25–30 k kept frames**, and **Town12 included** with the other towns, so B0's crash-heavy frames are diluted by clean driving.
+- **Light classifier: 3 classes**, stop (red or yellow) / go (green) / none. The collector stores the raw state; the mapping happens at dataset build.
+- **Visibility threshold: ≥ 5 LiDAR points** (above the merged-sweep ground filter) for an object to count as a training target, from the pilot. It keeps nearly all vehicles within 20 m (p10 45 at 10–20 m) and removes most beyond 40 m (p50 3). Pedestrians: p50 30 points at 10–20 m but 4 at 20–40 m, with 19 % at 0 points, so **expect weak pedestrian recall beyond ~20 m** (evaluated against all objects).
+- **Optional:** keep a thinned set of the B3 pilot frames (400 frames parked in a ParkingExit: close-range parked cars), e.g. every 5th frame.
+- Updated totals: A ~44 k + B ~25–30 k + C ~5.5 k ≈ **75–80 k kept frames**, ~110 k raw, ~30 GB raw + ~22 GB cache ≈ **~52 GB**. Wall time ≈ 16.5 + ~7 + 2 ≈ **~26 h**.
