@@ -826,3 +826,21 @@ Planner, safety layer and controller code paths are identical to fda0e1f; the co
 | 9. held-out 200, seed 0 | – | ~10–15 h |
 | 10. failure analysis, RQ3, `learned_bev.md`, Phase 4 gate | 1 | – |
 | **total** | **~6–7 sessions** | **~20–40 h** |
+**Pilot (step 1, training route 2, Town12, seed 0; `results/scratch/collect_pilot`, `collect_pilot_b0`; code 3f7efce):**
+- 0.76× real time (200 s simulated in 263 s wall), so ~1.5 saved frames per wall second at 2 Hz. Peak VRAM 7,988 MiB (CARLA + LiDAR + narrow camera). **0.25–0.26 MB per frame.** Saving takes 40 / 45 ms (p50 / p95) once every 10 ticks.
+- LiDAR: ~32 k points per merged frame (16 k per half sweep; the leaderboard's dropoff removes ~45 %).
+- Points on vehicles (p10 / p50 / p90, share with 0 points): 0–10 m 275 / 346 / 1,373 (0 %); 10–20 m 45 / 75 / 169 (1 %); 20–40 m 3 / 14 / 37 (2 %); 40–80 m 0 / 3 / 10 (25 %). Pedestrians (B0 pilot): 0–10 m p50 90 (10 % zero), 10–20 m p50 30 (11 %), 20–40 m p50 4 (19 %). So a "few points" visibility threshold mainly removes far vehicles and occluded pedestrians.
+- **Finding: B3 can't be the collection driver.** On route 2 it never moved (all 400 frames at 0 m/s: emergency fallback, no blocker). 42 of the 90 training routes start with ParkingExit (the D-046 / D-050 close-quarters deadlock), and most others with a TwoWays obstacle it can't pass.
+- **B0 as driver** (`configs/collect_b0.yaml`: B0 route following, which never reads the BEV, plus the oracle BEV for labels only): RC 13 % in 200 s (~650 m), 68 % of frames moving (speed p50 5.2 m/s). Light labels red 162 / green 60 / yellow 14 / none 164. But 15 vehicle and 3 pedestrian collisions: frames during and after contact show pushed actors and the ego overlapping boxes.
+**Half-sweep merge smear (Nitin):** the merge corrects only the ego's motion. The older half sweep is 0.05 s old, so an object moving at 10 m/s is smeared by ~0.5 m (one 0.5 m cell) along its motion; 0.25 m at 5 m/s. Accepted: it's below the planner's vehicle margin (0.4 m), and the labels are at the current tick, so the model learns the current position.
+**Proposed collection plan (waiting for Nitin's OK):**
+| source | driver | where | raw frames | kept after filters | wall time |
+|---|---|---|---|---|---|
+| A. training routes, seeds 0 and 1 | B0 (`collect_b0.yaml`) | `routes_training.xml`, Town12, 90 routes × 2 seeds, ≤ 200 s each | ~72 k | ~44 k | ~16.5 h |
+| B. autopilot, map and weather variety | CARLA Traffic Manager ego (new script) | Town01–07, 10HD, 11, 15; ~1.5 k kept per town; random weather, traffic and walker density | ~17 k | ~15 k | ~4 h |
+| C. validation (held-out town) | B0 | `routes_validation.xml`, Town13, 20 routes, seed 0 | ~8 k | ~5.5 k | ~2 h |
+| **total** | | | **~97 k** | **~65 k** | **~22 h** |
+- **Filters, applied when the dataset is built (raw frames are kept):** keep 10 % of standstill frames (speed < 0.5 m/s; 32 % of B0's frames); drop frames where any object box overlaps the ego footprint (contact, from B0's collisions). Expected effect of the contact filter: TBD, measured on A's first routes.
+- **Disk:** raw ~97 k × 0.26 MB ≈ **25 GB**, training cache ≈ 18 GB, so **~45 GB** (project total ~52 GB of the 250 GB budget).
+- **Source B needs a new script** (`perception/collect_autopilot.py`, test-first): a standalone synchronous 20 Hz world with the same sensors and Collector, the oracle labels via `CarlaDataProvider.set_world`, and the ego lane's next waypoints as the pseudo-route (route channel and light association).
+- **Distribution caveats:** B0 drives differently from B4 (it collides, ignores lights). The labels stay correct, since they come from the oracle at the same tick. Town13 stays unseen in training.

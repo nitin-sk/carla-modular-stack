@@ -1,0 +1,43 @@
+# Phase 4 data collection (D-051 revision): B0 route following drives (it ignores the BEV); the oracle BEV only
+# produces labels. Chosen because B3 deadlocks at the start of 42/90 training routes (ParkingExit). Not a matrix run.
+name: collect_b0
+seed: 0
+privileged:
+- dense_route
+- gt_ego_pose
+- oracle_bev
+- speed_limit
+bev:
+  type: oracle
+  params:
+    video: false
+planner:
+  type: route_follow
+  params:
+    horizon_m: 60.0
+    v_max: 8.33
+    v_hard_max: 20.0
+    use_speed_limit: true
+    a_lat_max: 2.0
+    a_dec: 2.5
+safety:
+  type: none
+controller:
+  type: pp_pid
+  params:
+    lookahead_gain: 0.8
+    lookahead_min: 4.0
+    lookahead_max: 20.0
+    throttle_max: 0.75
+    pid:
+      kp: 0.25
+      ki: 0.05
+      kd: 0.02
+      i_limit: 0.3
+vehicle_fallback:
+  wheelbase: 2.9
+  rear_offset: -1.4
+  max_steer_deg: 70.0
+log_every_tick: true
+collect:
+  every_ticks: 10
