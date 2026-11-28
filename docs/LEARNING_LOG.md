@@ -70,3 +70,8 @@
 - **Learned:** an override counter needs hysteresis at the horizon edge too (26023 s1: 247 one-tick events); the lead gap almost never goes below the 1-D crash onset above 5 m/s.
 - **Open:** horizon-edge flicker; 10791 red lights under B3; first seed-argument mistake (run_matrix wants "0 1 2").
 - **Next:** Nitin's review of B3; then the held-out plan and the Phase 3 gate.
+
+## 2026-11-28: Held-out runs B0–B3 (D-050)
+- **Ran:** 4 × 200 held-out routes, seed 0, frozen commits, 0 crashes. DS 47.4 / 51.3 / 46.8 / 50.8.
+- **Learned:** rankings replicate out of sample; MPC loss is real (CI excludes 0); the safety layer is DS-neutral with fewer collisions; dev20 overstates DS by 9–15.
+- **Next:** Phase 3 gate (checklist, REVIEW_QUESTIONS, published baselines table on the same route file).
