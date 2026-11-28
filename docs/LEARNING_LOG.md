@@ -75,3 +75,8 @@
 - **Ran:** 4 × 200 held-out routes, seed 0, frozen commits, 0 crashes. DS 47.4 / 51.3 / 46.8 / 50.8.
 - **Learned:** rankings replicate out of sample; MPC loss is real (CI excludes 0); the safety layer is DS-neutral with fewer collisions; dev20 overstates DS by 9–15.
 - **Next:** Phase 3 gate (checklist, REVIEW_QUESTIONS, published baselines table on the same route file).
+
+## 2026-11-28 (2): Phase 3 gate
+- **Built:** gate document (`docs/evidence/phase3_gate.md`: checklist, B1 held-out failure breakdown, baselines table on all 220), REVIEW_QUESTIONS Q3.1–Q3.5.
+- **Learned:** 95 % of B1's held-out DS loss is not finishing (TickRuntime 65 %, blocked 30 %); 19 routes never leave the start (ParkingExit, *TwoWays obstacles).
+- **Next:** Nitin's gate review; B4 design proposal when he asks.

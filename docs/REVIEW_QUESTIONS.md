@@ -310,3 +310,55 @@ and what is the plan?
 - Plan: after B3 is frozen, run B0–B3 on the 200 held-out routes of `bench2drive_0.0.4_val.xml` and report
   those as the headline. Compare with published baselines only on the same route file with the PRIVILEGED label (D-015/D-016).
 </details>
+
+## Phase 3: Tracking + TTC safety layer → B3
+
+### Q3.1 Why isn't a forward TTC enough?
+Three of B1 v4's five dev collisions came from behind or the side (36792: a car merging from behind-left; 26023: a rear car during a lane change). What does the classic TTC = gap / closing speed miss, and how did our layer generalise it? Which of those collisions can a slow-down-only layer still not prevent, and why?
+
+<details><summary>Model answer</summary>
+
+- Classic TTC is 1-D: one lead car, one gap, current speeds. Crossing or merging traffic has no single "gap" in our lane.
+- Ours moves both bodies through time: the ego along the planned path under 5 speed profiles (plan, hold, −2, −4, −8 m/s²), others along their predicted paths, and takes the first circle overlap. Picks the gentlest conflict-free profile, else the latest conflict.
+- It can only brake. A car that merges in *behind* us and closes (36792, a fifth merging car at 10 m/s vs our 8.4) is a rear-end: braking makes contact earlier. Followers in our own lane are also ignored by design (Nitin's rule; CV prediction would make every profile conflict). 36792 stayed at 3 of 3 seeds.
+</details>
+
+### Q3.2 The braking lead and the threshold trade-off
+With constant-velocity prediction, a lead braking at −8 m/s² from 13.9 m/s caused a crash for start gaps up to 14.5 m in the 1-D test; constant-acceleration prediction cut that to 3.0 m. Why did CV fail, why did the fix then create false alarms, and why did we end with a −3.5 m/s² threshold rather than persistence? What did that cost?
+
+<details><summary>Model answer</summary>
+
+- CV makes a braking lead look "nearly fine": each tick the gentlest conflict-free profile is too gentle, and it escalates too late.
+- CA for any braking vehicle (threshold −1) misread short speed dips of crossing/adjacent cars (−3.4 m/s² for 0.25 s, the same on three cars: a scenario-controller pattern) as braking: override events 6 → 35 on 8 routes.
+- Fix (ii): CA only for the in-lane lead. The lead can dip too, so the dip-replay test still failed. Persistence needed 6 ticks (0.3 s) and worsened the crash onset to 6.0 / 4.0 m (> 1 m rule); threshold −3.5 passed with onset unchanged (3.0 / 2.0 m).
+- Cost: a lead braking at −3 m/s² is CV again (onset 15.0 m at 13.9 m/s), and −3.5 has zero margin to the replayed dip. Accepted: gentle braking is left to the planner's following, the layer covers hard braking.
+</details>
+
+### Q3.3 247 overrides on one route
+On 26023 seed 1 the layer logged 247 one-tick override events while the car stood still. What caused them, and why does it matter for how we report override rates?
+
+<details><summary>Model answer</summary>
+
+- Every profile conflicted with an adjacent car at 1.1–1.8 s. At ~0 m/s all profiles are nearly identical, so `choose_profile` often returned 0 (the plan had the latest conflict), and the `k == 0` branch reset the hold, defeating the 10-tick hysteresis. Active and inactive ticks alternated; v_target toggled 0.6 ↔ 0.
+- A rising-edge counter turns one episode into hundreds of events: dev 277 raw (53.7 / km) vs 74 merged < 0.5 s (14.3 / km); held-out 734 raw vs 311 merged, 518 raw on four routes.
+- Report both counts and say how events are defined. Fixed later only with its own D-entry (B3 is frozen).
+</details>
+
+### Q3.4 What does the held-out B3 − B1 result say?
+Held-out, single seed: B3 − B1 mean paired ΔDS = −0.56, 95 % bootstrap CI [−1.70, +0.34], with 180 of 200 routes identical; collisions/km 0.90 → 0.75. What can you claim, what can't you, and what does the CI not include?
+
+<details><summary>Model answer</summary>
+
+- Claim: the safety layer doesn't change DS measurably on held-out, and it removes a couple of collisions (11 → 9). Most routes never trigger a decisive override.
+- Can't claim it improves DS, or that it makes the stack safe: collisions remain, and rear-ends are outside what it can do.
+- The CI resamples routes, so it captures route-to-route variation only, not seed noise (a single seed). On dev20, 3 seeds gave std 4.0 for B3 vs 1.56 for B1, so seed noise is not small.
+</details>
+
+### Q3.5 Where does B1 lose its held-out Driving Score?
+B1 loses 65 % of its held-out DS to TickRuntime timeouts and 30 % to "Agent got blocked"; only 5 % to completed routes with infractions. 19 routes end at RC < 1 %, mostly ParkingExit and *TwoWays obstacles, where B0 reaches 71 % RC. What does that tell you about the next bottleneck, and why does it matter for B4?
+
+<details><summary>Model answer</summary>
+
+- The planner, not perception or safety, limits the score: it can't leave a boxed-in parking spot (the D-046 close-quarters deadlock) or borrow the oncoming lane to pass an obstacle, so it waits until a timeout. B0 just drives through (and collides: 13.3 / km).
+- For B4, the perception gap is measured against B3, which already loses most DS to not finishing. A learned BEV mostly changes infractions and blocking on routes that B3 finishes, so the comparison should look at per-route ΔDS and the failure-cause breakdown, not only the mean.
+</details>
