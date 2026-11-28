@@ -13,6 +13,7 @@ Usage (CARLA already running on --port, see scripts/collect_autopilot.sh):
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import queue
 import sys
@@ -205,6 +206,10 @@ def run(args) -> int:
             actors = [lidar, cam, *controllers]
             name = f"{args.town}_s{args.seed}_ep{ep_i:03d}"
             col = Collector(ccfg, Path(args.out), name)
+            # light cross-check (Nitin): CARLA's own "light affecting the hero" next to our route-based label, per
+            # saved tick; frames where they disagree are dropped at dataset build (perception/collect_data.py is
+            # imported by the running A/C collection, so this is a sidecar file instead of a frame field)
+            tl_lines: list[str] = []
             for _ in range(40):  # 2 s warm-up: traffic starts moving, sensors fill
                 world.tick()
             for q in (q_l, q_c):
@@ -235,6 +240,10 @@ def run(args) -> int:
                         col.step(tick, inp, ego, bev, route)
                         if col.n_saved > n0:
                             kept += 1.0 if ego.speed >= 0.5 else 0.1  # the dataset keeps 10 % of standstill
+                            tl = hero.get_traffic_light()
+                            tl_lines.append(json.dumps({"tick": tick, "hero_tl_id": tl.id if tl is not None else None,
+                                                     "hero_tl_state": str(tl.get_state()).split(".")[-1].lower()
+                                                     if tl is not None else "none"}) + "\n")
                     else:
                         col._prev = None
                 else:
@@ -244,6 +253,7 @@ def run(args) -> int:
             print(f"[collect_autopilot] {name}: {ep['weather']} veh {len(vehicles)} walk {len(walkers)} "
                   f"saved {col.n_saved} ({col.bytes_saved / 1e6:.0f} MB) kept-est {kept:.0f}/{args.kept} "
                   f"wall {time.time() - t_start:.0f} s", flush=True)
+            (col.dir / "tl_check.jsonl").write_text("".join(tl_lines))
             lidar.stop()
             cam.stop()
             for c in controllers:
