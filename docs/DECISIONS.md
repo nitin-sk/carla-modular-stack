@@ -869,3 +869,4 @@ Planner, safety layer and controller code paths are identical to fda0e1f; the co
   - **total training ≈ 51 k frames** (vs 60 k planned), plus 3.8 k validation; 29 GB raw.
   - Source B: the Town15 collector timed out in its final actor cleanup after reaching its target (data complete).
   - **Gap:** `SidewalkWalkers` needs Sidewalk lanes in the OpenDRIVE map. Town04/06/11/12/15 have none there, so source B has **no walkers in those towns** (incl. Town12). Visible pedestrians (≥ 5 points, raw frames): B ~16.5 k, A ~2.1 k, C ~0.5 k.
+- **No Town12 walker top-up (Nitin, 2026-11-29):** pedestrian appearance in LiDAR doesn't depend on the town, and B gives ~16.5 k visible pedestrians. Revisit only if pedestrian recall on C (Town13) is weak.
