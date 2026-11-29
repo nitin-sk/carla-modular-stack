@@ -911,3 +911,14 @@ Planner, safety layer and controller code paths are identical to fda0e1f; the co
   - The crop helps far away (stop at 40–60 m: 87.6 %) but loses near the stop line (stop at 0–20 m: 77.2 %).
   - **Decision: the distance switch** (crop when the map's light distance is > 20 m, whole frame otherwise; both models, no retraining). Dangerous stop → go/none errors: 7.5 % (28/373), against 10.5 % for the whole frame and 11.3 % for the crop.
   - The switch threshold (20 m) came from Nitin's rule, not from a search. But choosing the switch over the other two was done on C, which adds to the optimism noted above.
+**Pedestrian round (Nitin, 2026-11-29): one time-boxed round, at most 3 training runs.**
+- **Selection split:** about 10 % of training groups held out per (source, town) stratum (`selection_split`, seed 0): 24 of 237 groups, 5,604 of 50,877 rows. A group is one B episode, or one A route with both its seeds (the same route with another seed would leak). Checkpoints and this round's choices are made on it. **C (Town13) becomes the test set, used once at the end** of the round; v1's C numbers above stay as they were, already optimistic.
+- **Runs, all with `--select`:**
+  - `ped_v1r`: the v1 recipe (25 epochs) without the held-out groups, so the comparison is fair;
+  - `ped_a`: 50 epochs;
+  - `ped_b`: 50 epochs with pedestrian BCE `pos_weight` 5 (picked once, not tuned).
+- **Choice rule (fixed before the runs):** the highest pedestrian IoU against visible objects on the selection split, provided vehicle IoU is at most 0.01 below `ped_v1r`.
+- **New metric:** pedestrian recall in either channel (a pedestrian predicted as a vehicle is still an obstacle).
+**Light logic for step 7 (plan only; to be evaluated offline on C's frame sequences in step 7):**
+- Asymmetric temporal smoothing: a stop is entered at once, and released only after N consecutive "go" frames.
+- "none" while the map shows a route light means unknown: hold the last state.
