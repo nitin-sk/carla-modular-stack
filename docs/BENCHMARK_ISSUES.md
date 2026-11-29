@@ -88,3 +88,20 @@ estimate are below −10 m/s². Real cars brake at about −10 m/s² at most (ty
 of the 134 episodes). **Realism claims:** following in dev20 queues is harder than in real traffic in this one respect,
 so don't present the braking-lead numbers as real-world stopping behaviour. **B4 tracker:** a constant-acceleration
 state must tolerate these near-instant stops (process noise / acceleration limits tuned on real values would lag them).
+
+## KI-6: AI-controlled walkers are invisible to the LiDAR (CARLA 0.9.15)
+**What:** walkers driven by `controller.ai.walker` get no ray-cast or semantic-LiDAR hits: 0 points in 12 of 12
+probes, and rays at their position hit the sidewalk. They also report velocity 0 while walking. Walkers without an AI
+controller (moved with `carla.WalkerControl`) get 49–62 points at ~10 m. Found while collecting Phase 4 data (D-051);
+source B now steers its walkers itself.
+**Check on the 220 evaluation routes (2026-11-29, read-only):** none contain one.
+- B3 recorder logs, seed 0: 200 held-out routes (`results/b3_heldout`) + dev20 (`results/b3_dev/seed0`). No
+  `controller.ai.walker` actor in any of the 220. The recorder does store non-physical actors (the hero's
+  `sensor.other.collision` appears), so a spawned controller would have shown up. 22 routes contain walkers.
+- Code: Bench2Drive's scenario walkers are moved by `WaypointFollower` with a plain `WalkerControl` (the "use the
+  WalkerAIController" comment there is stale). The two atomics that do spawn `controller.ai.walker` (`WalkerFlow`,
+  `AIWalkerBehavior`) are not used by any scenario in `srunner/scenarios/`, and the leaderboard never spawns one.
+- Caveat: recordings only show scenarios that B3 triggered. The code check covers the untriggered ones.
+**How we treat it:** B4 failure analysis keeps a label 'simulator: invisible walker' for any infraction involving an
+AI-controlled walker, never 'perception miss'. On this benchmark it is expected to be empty. Any future route set or
+traffic generator must be re-checked the same way.
