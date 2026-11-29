@@ -21,7 +21,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-from perception.dataset import LIGHT_CLASSES, BEVDataset, LightDataset
+from perception.dataset import LIGHT_CLASSES, BEVDataset, LightDataset, selection_split
 from perception.dataset_filters import masked_bce_with_logits
 from perception.model import LightNet, PillarUNet, n_params
 
@@ -37,8 +37,8 @@ def masked_dice(logits: torch.Tensor, target: torch.Tensor, ignore: torch.Tensor
     return 1.0 - dice.mean()
 
 
-def bev_loss(logits, target, ignore):
-    return masked_bce_with_logits(logits.float(), target, ignore) + masked_dice(logits, target, ignore)
+def bev_loss(logits, target, ignore, pos_weight=None):
+    return masked_bce_with_logits(logits.float(), target, ignore, pos_weight) + masked_dice(logits, target, ignore)
 
 
 def _git() -> str:
@@ -54,8 +54,16 @@ def _loader(ds, bs, shuffle, workers):
 
 
 def train_bev(a, out: Path, dev) -> dict:
-    tr = BEVDataset(Path(a.cache) / "train", flip=True)
-    va = BEVDataset(Path(a.cache) / "val")
+    if a.select:  # D-052: validate on held-out training episodes; C (val) stays untouched as the test set
+        index = json.loads((Path(a.cache) / "train" / "index.json").read_text())
+        sel = selection_split(index, frac=0.1, seed=0)
+        tr = BEVDataset(Path(a.cache) / "train", flip=True, rows=np.where(~sel)[0])
+        va = BEVDataset(Path(a.cache) / "train", rows=np.where(sel)[0])
+        (out / "split.json").write_text(json.dumps({"train_rows": int((~sel).sum()), "select_rows": int(sel.sum())}))
+    else:
+        tr = BEVDataset(Path(a.cache) / "train", flip=True)
+        va = BEVDataset(Path(a.cache) / "val")
+    pw = torch.tensor([1.0, a.ped_pos_weight], device=dev) if a.ped_pos_weight != 1.0 else None
     model = PillarUNet().to(dev).to(memory_format=torch.channels_last)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
     tl, vl = _loader(tr, a.batch, True, a.workers), _loader(va, a.batch, False, a.workers)
@@ -68,7 +76,7 @@ def train_bev(a, out: Path, dev) -> dict:
             x, t, g = (v.to(dev, non_blocking=True) for v in (x, t, g))
             with torch.autocast("cuda", dtype=torch.bfloat16):
                 logits = model(x.contiguous(memory_format=torch.channels_last))
-            loss = bev_loss(logits, t, g)
+            loss = bev_loss(logits, t, g, pw)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()
@@ -82,7 +90,7 @@ def train_bev(a, out: Path, dev) -> dict:
                 x, t, g = (v.to(dev, non_blocking=True) for v in (x, t, g))
                 with torch.autocast("cuda", dtype=torch.bfloat16):
                     logits = model(x)
-                vloss += bev_loss(logits, t, g).item()
+                vloss += bev_loss(logits, t, g, pw).item()
                 p, keep, tb = logits.float() > 0, g < 0.5, t > 0.5
                 inter += ((p & tb & keep).sum((0, 2, 3))).cpu().numpy()
                 union += (((p | tb) & keep).sum((0, 2, 3))).cpu().numpy()
@@ -162,6 +170,8 @@ def main() -> int:
     ap.add_argument("--lr", type=float, default=None)
     ap.add_argument("--workers", type=int, default=10)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--select", action="store_true", help="validate on the held-out training episodes (D-052)")
+    ap.add_argument("--ped-pos-weight", type=float, default=1.0, help="BCE positive weight, pedestrian channel")
     a = ap.parse_args()
     defaults = {"bev": (25, 32, 2e-3), "light": (8, 64, 3e-4)}[a.task]
     a.epochs, a.batch, a.lr = a.epochs or defaults[0], a.batch or defaults[1], a.lr or defaults[2]

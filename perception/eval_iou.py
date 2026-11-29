@@ -51,9 +51,10 @@ def _band(d: float, bands) -> str | None:
 
 def object_metrics(pred: np.ndarray, objects: np.ndarray, spec: GridSpec, bands=BANDS, min_points: int = 5,
                    cover: float = 0.25) -> dict:
-    """pred: (2, H, W) bool. Returns {channel: {recall_all|recall_visible|precision: {band: (hits, total)}}}."""
+    """pred: (2, H, W) bool. Returns {channel: {recall_all|recall_visible|recall_any_channel|precision:
+    {band: (hits, total)}}}; recall_any_channel counts an object found in either channel (against all objects)."""
     keys = [f"{lo}-{hi}" for lo, hi in bands]
-    out = {c: {k: {b: (0, 0) for b in keys} for k in ("recall_all", "recall_visible", "precision")} for c in CHANNELS}
+    out = {c: {k: {b: (0, 0) for b in keys} for k in ("recall_all", "recall_visible", "recall_any_channel", "precision")} for c in CHANNELS}
 
     def add(ch, kind, band, hit):
         h, n = out[CHANNELS[ch]][kind][band]
@@ -74,6 +75,8 @@ def object_metrics(pred: np.ndarray, objects: np.ndarray, spec: GridSpec, bands=
             continue
         hit = int(np.count_nonzero(pred[ch][fp])) >= max(1, math.ceil(cover * n))
         add(ch, "recall_all", band, hit)
+        any_hit = int(np.count_nonzero((pred[0] | pred[1])[fp])) >= max(1, math.ceil(cover * n))
+        add(ch, "recall_any_channel", band, any_hit)  # e.g. a pedestrian seen as a vehicle is still an obstacle
         if int(o["n_points"]) >= min_points:
             add(ch, "recall_visible", band, hit)
     for ch in range(2):

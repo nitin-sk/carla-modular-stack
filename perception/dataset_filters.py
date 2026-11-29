@@ -75,12 +75,14 @@ def object_targets(objects: np.ndarray, spec: GridSpec, min_points: int = 5) -> 
     return target, ignore
 
 
-def masked_bce_with_logits(logits, target, ignore):
-    """Mean binary cross-entropy over the cells that are NOT ignored (torch tensors, same shape)."""
+def masked_bce_with_logits(logits, target, ignore, pos_weight=None):
+    """Mean binary cross-entropy over the cells that are NOT ignored (torch tensors (B, C, H, W)). pos_weight: one
+    factor per channel on the positive term (rare pedestrians, D-052)."""
     import torch.nn.functional as F
 
     keep = 1.0 - ignore
-    loss = F.binary_cross_entropy_with_logits(logits, target, reduction="none")
+    pw = None if pos_weight is None else pos_weight.to(logits.device, logits.dtype).view(1, -1, 1, 1)
+    loss = F.binary_cross_entropy_with_logits(logits, target, reduction="none", pos_weight=pw)
     return (loss * keep).sum() / keep.sum().clamp(min=1.0)
 
 

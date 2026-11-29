@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import time
 import zlib
 from multiprocessing import Pool
@@ -40,6 +41,32 @@ def light_class(light: dict) -> int:
     if light.get("id") is None:
         return 2
     return {"red": 0, "yellow": 0, "green": 1}.get(str(light.get("state")), 2)
+
+
+def episode_group(path: str) -> str:
+    """Hold-out unit for the selection split. Source A replays the same training route with seeds 0 and 1, so both
+    seeds of a route form one group (otherwise a held-out route leaks through its other seed); B/C: one episode."""
+    src = str(path).split("data/collect/")[-1].split("/")[0]
+    ep = Path(path).parent.name
+    m = re.match(r"(RouteScenario_\d+)_", ep) if src == "A" else None
+    return f"{src}:{m.group(1) if m else ep}"
+
+
+def selection_split(index: list[dict], frac: float = 0.1, seed: int = 0) -> np.ndarray:
+    """Boolean mask over cache rows: True = selection (checkpoint/variant choice), False = training. Whole groups,
+    ~frac of the groups in each (source, town) stratum (at least one where a stratum has >= 2 groups)."""
+    strata: dict[tuple, set] = {}
+    for r in index:
+        strata.setdefault((r["source"], r["town"]), set()).add(episode_group(r["path"]))
+    held: set = set()
+    for key in sorted(strata):
+        groups = sorted(strata[key])
+        if len(groups) < 2:
+            continue
+        rng = np.random.default_rng([seed, zlib.crc32(repr(key).encode())])
+        k = max(1, round(frac * len(groups)))
+        held |= {groups[i] for i in rng.permutation(len(groups))[:k]}
+    return np.array([episode_group(r["path"]) in held for r in index], bool)
 
 
 def _source(root: str) -> str:
@@ -152,19 +179,21 @@ class BEVDataset:
     """Pillar features -> (target, ignore). flip: mirror left/right (r -> -r) as augmentation; occupancy is
     mirror-symmetric even though traffic drives on the right."""
 
-    def __init__(self, split_dir: Path, flip: bool = False):
+    def __init__(self, split_dir: Path, flip: bool = False, rows: np.ndarray | None = None):
         d = Path(split_dir)
         self.feats = np.load(d / "feats.npy", mmap_mode="r")
         self.tgt = np.load(d / "tgt.npy", mmap_mode="r")
         self.ign = np.load(d / "ign.npy", mmap_mode="r")
         self.flip = flip
+        self.rows = np.arange(len(self.feats)) if rows is None else np.asarray(rows)
 
     def __len__(self):
-        return len(self.feats)
+        return len(self.rows)
 
     def __getitem__(self, i):
         import torch
 
+        i = int(self.rows[i])
         x, t, g = (np.asarray(a[i], np.float32) for a in (self.feats, self.tgt, self.ign))
         if self.flip and torch.rand(()) < 0.5:  # torch RNG: seeded per DataLoader worker (NumPy's is not)
             x, t, g = x[..., ::-1], t[..., ::-1], g[..., ::-1]
