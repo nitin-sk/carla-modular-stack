@@ -31,6 +31,23 @@ def _pct(h, n):
     return f"{100 * h / n:.1f} % ({h}/{n})" if n else "– (0)"
 
 
+def light_route_metrics(cls: np.ndarray, dist: np.ndarray, pred: np.ndarray, bands=LIGHT_BANDS) -> dict:
+    """Lights where B4 uses them: frames whose route has a light within 60 m (finite distance). The dangerous error
+    (true stop -> predicted go or none: we'd run a red) is reported apart from the costly one (true go -> predicted
+    stop: a needless stop). Values are (hits or errors, frames)."""
+    on = np.isfinite(dist)
+    c, d, p = cls[on], dist[on], pred[on]
+    acc = {}
+    for lo, hi in bands:
+        for k in (0, 1):
+            sel = (c == k) & (d >= lo) & (d < hi)
+            acc[f"{LIGHT_CLASSES[k]} {lo}-{min(hi, 60)} m"] = (int((p[sel] == k).sum()), int(sel.sum()))
+    stop, go = c == 0, c == 1
+    return {"n_route_light_frames": int(on.sum()), "accuracy_by_band": acc,
+            "dangerous_stop_to_go_or_none": (int((p[stop] != 0).sum()), int(stop.sum())),
+            "costly_go_to_stop": (int((p[go] == 0).sum()), int(go.sum()))}
+
+
 def eval_bev(run: Path, cache: Path, dev, batch: int = 64):
     ds = BEVDataset(cache / "val")
     objs = np.load(cache / "val" / "objects.npy", allow_pickle=True)
@@ -164,11 +181,7 @@ def main() -> int:
     lat = latency(cache, Path(a.bev), Path(a.light), dev)
     cm = np.zeros((3, 3), np.int64)
     np.add.at(cm, (cls, pl), 1)
-    by_dist = {}
-    for lo, hi in LIGHT_BANDS:
-        for c in (0, 1):
-            sel = (cls == c) & (dist >= lo) & (dist < hi)
-            by_dist[f"{LIGHT_CLASSES[c]} {lo}-{min(hi, 60)} m"] = (int((pl[sel] == c).sum()), int(sel.sum()))
+    route = light_route_metrics(cls, dist, pl)
     # renders: frames with the most visible pedestrians, the most vehicles, and a stop light
     tg = np.load(cache / "val" / "tgt.npy", mmap_mode="r")
     ped = np.array([tg[i, 1].sum() for i in range(len(tg))])
@@ -180,7 +193,7 @@ def main() -> int:
     rendered = render(cache, probs, (cls, dist, pl), out, picks)
     report = {"iou_visible": {c: iou_vis[k].tolist() for k, c in enumerate(CHANNELS)},
               "iou_all": {c: iou_all[k].tolist() for k, c in enumerate(CHANNELS)},
-              "objects": om, "light_confusion": cm.tolist(), "light_by_distance": by_dist, "latency": lat,
+              "objects": om, "light_confusion": cm.tolist(), "light_route": route, "latency": lat,
               "rendered": rendered, "val_frames": len(cls)}
     (out / "report.json").write_text(json.dumps(report, indent=1))
     md = ["| channel | IoU vs visible (ignored cells excluded) | IoU vs all objects |", "|---|---|---|"]
@@ -192,7 +205,11 @@ def main() -> int:
                             ("precision", "precision (blobs)")):
             md.append(f"| {label} | " + " | ".join(_pct(*om[c][kind][f'{lo}-{hi}']) for lo, hi in BANDS) + " |")
     md += ["", "light confusion (rows = label, cols = predicted; stop, go, none):", str(cm.tolist()),
-           "", "light by distance: " + json.dumps(by_dist), "", "latency: " + json.dumps(lat)]
+           "", f"light, frames with a route light within 60 m: {route['n_route_light_frames']}",
+           "| class / band | accuracy |", "|---|---|",
+           *[f"| {k} | {_pct(*v)} |" for k, v in route["accuracy_by_band"].items()],
+           f"| DANGEROUS stop -> go/none | {_pct(*route['dangerous_stop_to_go_or_none'])} |",
+           f"| costly go -> stop | {_pct(*route['costly_go_to_stop'])} |", "", "latency: " + json.dumps(lat)]
     (out / "report.md").write_text("\n".join(md) + "\n")
     print("\n".join(md))
     return 0

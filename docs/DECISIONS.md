@@ -870,3 +870,34 @@ Planner, safety layer and controller code paths are identical to fda0e1f; the co
   - Source B: the Town15 collector timed out in its final actor cleanup after reaching its target (data complete).
   - **Gap:** `SidewalkWalkers` needs Sidewalk lanes in the OpenDRIVE map. Town04/06/11/12/15 have none there, so source B has **no walkers in those towns** (incl. Town12). Visible pedestrians (≥ 5 points, raw frames): B ~16.5 k, A ~2.1 k, C ~0.5 k.
 - **No Town12 walker top-up (Nitin, 2026-11-29):** pedestrian appearance in LiDAR doesn't depend on the town, and B gives ~16.5 k visible pedestrians. Revisit only if pedestrian recall on C (Town13) is weak.
+
+## D-052: Learned-BEV dataset, models and offline evaluation (Phase 4 steps 3–5)
+**Context:** D-051 (revised) fixed the scope: a LiDAR pillar U-Net for vehicles and pedestrians, and a 3-class light classifier (stop / go / none) on the front narrow camera. This entry records the concrete choices.
+**Options considered:**
+- Inputs: (a) raw points with a PointPillars-style learned encoder, (b) hand-made pillar statistics on the oracle's grid.
+- Light input: (c) the whole frame resized, (d) a crop of the upper centre at full resolution.
+**Decision:** (b) and (c), with (d) tried once as a variant only if far-range stop accuracy is clearly worse.
+- **Inputs:** 7 channels on the 160 × 96 grid at 0.5 m: log point count, log counts as ground (< 0.2 m) and in 3 height bands (0.2–1, 1–2, 2–4 m), max height, mean intensity (`perception/pillars.py`, tested).
+- **Targets:** visible vehicles and pedestrians (≥ 5 points). Objects under the threshold go to an ignore mask, are excluded from the loss and are never background (`object_targets`). Pedestrians get the oracle's 1 m × 1 m minimum footprint.
+- **Cache** (`perception/dataset.py`, 16 GB, built in ~1 min with 16 workers):
+  - train 50,877 frames (A s0 11,560 + A s1 11,854 + B 27,463);
+  - val 3,781 (C, Town13).
+- **U-Net:** 4 levels, base 32, ~7.8 M parameters.
+  - Loss: masked BCE + masked soft Dice (pedestrians are 0.004 % of cells, so BCE alone would ignore them).
+  - Training: AdamW, one-cycle LR 2e-3, batch 32, 25 epochs, bf16 autocast, random left/right mirror.
+  - Best epoch by mean validation IoU.
+- **LightNet:** ResNet-18 (ImageNet-pretrained) on the whole frame resized to 448 × 224.
+  - Loss: cross-entropy with sqrt inverse-frequency class weights (train: 7,550 stop / 4,045 go / 39,282 none).
+  - Training: 8 epochs, brightness/contrast augmentation.
+  - Best epoch by balanced validation accuracy.
+- **Evaluation** (`perception/eval_iou.py`, `eval_learned.py`): fixed threshold 0.5, nothing tuned on validation.
+  - IoU against the visible targets (ignored cells excluded) and against all objects.
+  - Object recall (an object is detected when ≥ 25 % of its footprint is predicted) against all objects and against visible ones, by distance band.
+  - Blob precision: a predicted blob counts as true if it touches any real object of that class, dilated by 1 cell.
+  - Lights on the frames that have a route light within 60 m (the case B4 uses), by distance band. The dangerous error (true stop → go or none) is reported apart from the costly one (true go → stop).
+**Trade-offs / risks:**
+- **The checkpoint is selected on C (Town13), which is also where it is evaluated**, so the offline numbers are slightly optimistic: one choice among ~25 (BEV) or 8 (light) epochs, but no tuning.
+- Hand-made pillar features cap what the net can learn from the raw points.
+- Validation has only 92 "go" frames, so per-band "go" numbers are coarse.
+**How we'll know it was right:** offline IoU and recall in step 5; then B4's closed-loop drop and its failure causes (step 10).
+**Interview soundbite:** "Occluded objects were masked out of the loss rather than called background, so the network was never punished for not seeing through a truck; but we still measured recall against every object, so occlusion shows up in the failure analysis instead of disappearing from it."
