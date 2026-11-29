@@ -80,3 +80,10 @@
 - **Built:** gate document (`docs/evidence/phase3_gate.md`: checklist, B1 held-out failure breakdown, baselines table on all 220), REVIEW_QUESTIONS Q3.1–Q3.5.
 - **Learned:** 95 % of B1's held-out DS loss is not finishing (TickRuntime 65 %, blocked 30 %); 19 routes never leave the start (ParkingExit, *TwoWays obstacles).
 - **Next:** Nitin's gate review; B4 design proposal when he asks.
+
+## 2026-11-29: Phase 4 data collection
+- Built: sources A (training routes × 2 seeds) and C (Town13 val) with the B0 driver; source B (TM autopilot, 11 towns); dataset filters (contact, visibility loss mask, implausible speed, light-label propagation), tested.
+- Learned: CARLA's AI walker controller makes pedestrians invisible to the LiDAR and zero-velocity (KI-6); a semantic LiDAR found it. The oracle's `static.prop.mesh` = vehicle rule also catches café furniture outside the leaderboard. B0 pushes cars for ~60 % of its frames.
+- Result: ~51 k training + 3.8 k validation frames after filters, 29 GB.
+- Open: no walkers in source B for Town04/06/11/12/15 (no sidewalk lanes in the map).
+- Next: dataset build and cache, then the pillar U-Net (Phase 4 steps 3+), after Nitin's go-ahead.

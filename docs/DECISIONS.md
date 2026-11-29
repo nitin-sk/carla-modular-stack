@@ -863,3 +863,9 @@ Planner, safety layer and controller code paths are identical to fda0e1f; the co
   - 10 % of standstill frames kept.
 - **Visibility filter = loss mask:** objects with < 5 points are ignored in the loss (`ignore` mask, `masked_bce_with_logits`), never labelled background; visible labels win where boxes overlap.
 - **Light cross-check on Town01:** 95.7–98.7 % agreement where CARLA reports a light.
+- **Collection done (2026-11-29).** Kept after all filters:
+  - A s0 ~11.6 k, A s1 ~11.8 k, C (val) ~3.8 k;
+  - B ~27.5 k: raw 42.4 k; dropped 9 for contact, 224 for implausible speed, 1,182 for light labels; standstill thinned to 10 %;
+  - **total training ≈ 51 k frames** (vs 60 k planned), plus 3.8 k validation; 29 GB raw.
+  - Source B: the Town15 collector timed out in its final actor cleanup after reaching its target (data complete).
+  - **Gap:** `SidewalkWalkers` needs Sidewalk lanes in the OpenDRIVE map. Town04/06/11/12/15 have none there, so source B has **no walkers in those towns** (incl. Town12). Visible pedestrians (≥ 5 points, raw frames): B ~16.5 k, A ~2.1 k, C ~0.5 k.
