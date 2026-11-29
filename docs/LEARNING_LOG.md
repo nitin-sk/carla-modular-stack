@@ -87,3 +87,9 @@
 - Result: ~51 k training + 3.8 k validation frames after filters, 29 GB.
 - Open: no walkers in source B for Town04/06/11/12/15 (no sidewalk lanes in the map).
 - Next: dataset build and cache, then the pillar U-Net (Phase 4 steps 3+), after Nitin's go-ahead.
+
+## 2026-11-29 (cont.): Phase 4 steps 3–5
+- Built: dataset cache with all filters (50,877 train / 3,781 val), PillarUNet + LightNet, offline evaluation; crop light variant + distance switch.
+- Learned: vehicles are easy for LiDAR (IoU 0.82; recall ≥ 93 % to 40 m); pedestrians are hard beyond 10 m (recall vs visible 45 % at 10–20 m), and crossing groups fragment into single cells. The light crop trades near-range for far-range accuracy, so switching by map distance takes the best of each.
+- Open: pedestrian recall; the late start of the pedestrian channel in training (IoU 0 until epoch ~13).
+- Next: Nitin's review of the step 5 report before detections/tracker (step 6).

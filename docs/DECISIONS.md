@@ -901,3 +901,13 @@ Planner, safety layer and controller code paths are identical to fda0e1f; the co
 - Validation has only 92 "go" frames, so per-band "go" numbers are coarse.
 **How we'll know it was right:** offline IoU and recall in step 5; then B4's closed-loop drop and its failure causes (step 10).
 **Interview soundbite:** "Occluded objects were masked out of the loss rather than called background, so the network was never punished for not seeing through a truck; but we still measured recall against every object, so occlusion shows up in the failure analysis instead of disappearing from it."
+**Step 5 results (C = Town13, 3,781 frames; `results/phase4/eval_v1`):**
+- **Training:** U-Net 20.7 min, 7.76 M parameters, 29.7 MB checkpoint; best epoch 24 of 25. Pedestrian IoU stayed at 0 until about epoch 13. LightNet: 8.7 min, 11.2 M parameters, 42.7 MB.
+- **IoU:** vehicles 0.819 against visible objects (0.758 against all); pedestrians 0.309 (0.184).
+- **Vehicle recall against all objects** by band (0–10 / 10–20 / 20–40 / 40–64 m): 99.6 / 97.9 / 93.3 / 73.7 %.
+- **Pedestrian recall against all objects:** 71.0 / 42.5 / 11.9 / 0.9 %; against visible ones 72.3 / 44.7 / 20.9 / 0 %.
+- **Latency:** U-Net 0.99 ms and LightNet 0.96 ms on the GPU (p50, batch 1); pillars 0.57 ms on the CPU; 126 MiB VRAM.
+- **Light variant (the crop triggered):** stop at 40–60 m was 79.6 % against 88.6 % at 0–20 m.
+  - The crop helps far away (stop at 40–60 m: 87.6 %) but loses near the stop line (stop at 0–20 m: 77.2 %).
+  - **Decision: the distance switch** (crop when the map's light distance is > 20 m, whole frame otherwise; both models, no retraining). Dangerous stop → go/none errors: 7.5 % (28/373), against 10.5 % for the whole frame and 11.3 % for the crop.
+  - The switch threshold (20 m) came from Nitin's rule, not from a search. But choosing the switch over the other two was done on C, which adds to the optimism noted above.
