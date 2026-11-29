@@ -9,7 +9,7 @@ REPO=$(cd "$(dirname "$0")/.." && pwd); cd "$REPO"
 CARLA_ROOT=${CARLA_ROOT:-$HOME/av/carla} B2D_ROOT=${B2D_ROOT:-$HOME/av/Bench2Drive}
 export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json  # D-002
 export PYTHONPATH="$CARLA_ROOT/PythonAPI/carla:$B2D_ROOT/leaderboard:$B2D_ROOT/scenario_runner:$REPO"
-OUT=data/collect/B/seed$SEED; mkdir -p "$OUT"
+OUT=${OUT:-data/collect/B/seed$SEED}; mkdir -p "$OUT"  # OUT override: scratch checks
 TARGETS=$(python -c "import sys;from perception.collect_autopilot import town_targets;t=town_targets(int(sys.argv[1]),sys.argv[2].split());print(' '.join(f'{k}={v}' for k,v in t.items()))" "$TOTAL" "$TOWNS")
 for tv in $TARGETS; do
   town=${tv%=*} kept=${tv#*=}

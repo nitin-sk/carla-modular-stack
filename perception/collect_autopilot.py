@@ -13,6 +13,7 @@ Usage (CARLA already running on --port, see scripts/collect_autopilot.sh):
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import queue
@@ -71,8 +72,17 @@ def town_targets(total: int, towns: list[str], town12_share: float = 0.25) -> di
 
 def random_episode(rng: np.random.Generator) -> dict:
     return {"weather": str(rng.choice(WEATHERS)), "n_vehicles": int(rng.integers(20, 81)),
-            "n_walkers": int(rng.integers(10, 61)), "walker_cross_share": float(rng.uniform(0.0, 0.3)),
+            "n_walkers": int(rng.integers(10, 61)), "walker_cross_share": float(rng.uniform(0.3, 0.6)),
             "speed_diff_pct": float(rng.uniform(-20.0, 10.0))}
+
+
+def walker_heading(loc_xy, target_xy, arrive_m: float = 1.0) -> tuple[float, float, bool]:
+    """Unit direction from a walker to its target, and whether it has arrived."""
+    dx, dy = target_xy[0] - loc_xy[0], target_xy[1] - loc_xy[1]
+    d = math.hypot(dx, dy)
+    if d < 1e-6:
+        return 0.0, 0.0, True
+    return dx / d, dy / d, d < arrive_m
 
 
 # ---- CARLA side (checked by the 1-town run, not unit tests) ---------------------------------------------------------
@@ -98,6 +108,83 @@ def _route_from_tm(tm, hero, cmap, min_len: float = 80.0):
     return build_route(xy, step=1.0) if len(xy) >= 2 else None
 
 
+class SidewalkWalkers:
+    """Walk along sidewalk lanes (waypoints 4 m apart, random branch at forks); at each waypoint, with probability
+    cross_share, walk straight across the road to the opposite sidewalk instead."""
+
+    def __init__(self, world, rng, cross_share: float):
+        import carla
+
+        self.carla, self.world, self.cmap, self.rng, self.cross = carla, world, world.get_map(), rng, cross_share
+        self.walkers: list = []
+        self._wp: dict = {}
+        self._target: dict = {}
+        self._speed: dict = {}
+
+    def _sidewalk(self, loc):
+        wp = self.cmap.get_waypoint(loc, project_to_road=True, lane_type=self.carla.LaneType.Sidewalk)
+        return wp if wp is not None and wp.transform.location.distance(loc) < 3.0 else None
+
+    def _opposite(self, wp):
+        """The sidewalk on the other side of the road: step across lanes until a sidewalk other than ours."""
+        for step in ("get_left_lane", "get_right_lane"):
+            w = wp
+            for _ in range(10):
+                w = getattr(w, step)()
+                if w is None:
+                    break
+                if w.lane_type == self.carla.LaneType.Sidewalk and w.road_id == wp.road_id and w.lane_id != wp.lane_id:
+                    return w
+        return None
+
+    def spawn(self, n: int) -> None:
+        bps = self.world.get_blueprint_library().filter("walker.pedestrian.*")
+        for _ in range(4 * n):
+            if len(self.walkers) >= n:
+                break
+            loc = self.world.get_random_location_from_navigation()
+            wp = self._sidewalk(loc) if loc is not None else None
+            if wp is None:
+                continue
+            bp = bps[int(self.rng.integers(len(bps)))]
+            if bp.has_attribute("is_invincible"):
+                bp.set_attribute("is_invincible", "false")
+            t = wp.transform
+            w = self.world.try_spawn_actor(bp, self.carla.Transform(t.location + self.carla.Location(z=1.0), t.rotation))
+            if w is None:
+                continue
+            self.walkers.append(w)
+            self._wp[w.id] = wp
+            self._target[w.id] = wp.transform.location
+            self._speed[w.id] = float(self.rng.uniform(1.0, 1.8))
+
+    def _next(self, wid):
+        wp = self._wp[wid]
+        if self.rng.random() < self.cross:
+            o = self._opposite(wp)
+            if o is not None:
+                return o
+        nxt = [w for w in wp.next(4.0) if w.lane_type == self.carla.LaneType.Sidewalk] or \
+              [w for w in wp.previous(4.0) if w.lane_type == self.carla.LaneType.Sidewalk]
+        return nxt[int(self.rng.integers(len(nxt)))] if nxt else wp
+
+    def step(self, client) -> None:
+        """Called before every world.tick(): one batched WalkerControl per walker."""
+        cmds = []
+        for w in self.walkers:
+            loc = w.get_location()
+            tgt = self._target[w.id]
+            dx, dy, arrived = walker_heading((loc.x, loc.y), (tgt.x, tgt.y))
+            if arrived:
+                self._wp[w.id] = self._next(w.id)
+                tgt = self._target[w.id] = self._wp[w.id].transform.location
+                dx, dy, _ = walker_heading((loc.x, loc.y), (tgt.x, tgt.y))
+            ctl = self.carla.WalkerControl(self.carla.Vector3D(dx, dy, 0.0), self._speed[w.id])
+            cmds.append(self.carla.command.ApplyWalkerControl(w.id, ctl))
+        if cmds:
+            client.apply_batch(cmds)
+
+
 def carla_location(xy):
     import carla
 
@@ -119,31 +206,13 @@ def _spawn_traffic(client, world, tm, rng, ep, tm_port, hero_spawn):
         batch.append(carla.command.SpawnActor(bp, s).then(carla.command.SetAutopilot(carla.command.FutureActor,
                                                                                          True, tm_port)))
     vehicles = [r.actor_id for r in client.apply_batch_sync(batch, True) if not r.error]
-    wbps = world.get_blueprint_library().filter("walker.pedestrian.*")
-    walkers, controllers = [], []
-    for _ in range(ep["n_walkers"]):
-        loc = world.get_random_location_from_navigation()
-        if loc is None:
-            continue
-        bp = wbps[int(rng.integers(len(wbps)))]
-        if bp.has_attribute("is_invincible"):
-            bp.set_attribute("is_invincible", "false")
-        w = world.try_spawn_actor(bp, carla.Transform(loc))
-        if w is not None:
-            walkers.append(w)
+    # Walkers are steered by SidewalkWalkers, NOT controller.ai.walker: AI-navigated walkers are invisible to the
+    # (semantic) LiDAR and report zero velocity in CARLA 0.9.15 (D-051). Scenario walkers in sources A/C are
+    # moved the same way (WalkerControl), and those are visible.
+    drv = SidewalkWalkers(world, rng, ep["walker_cross_share"])
+    drv.spawn(ep["n_walkers"])
     world.tick()
-    cbp = world.get_blueprint_library().find("controller.ai.walker")
-    world.set_pedestrians_cross_factor(ep["walker_cross_share"])
-    for w in walkers:
-        c = world.try_spawn_actor(cbp, carla.Transform(), w)
-        if c is not None:
-            controllers.append(c)
-    world.tick()
-    for c in controllers:
-        c.start()
-        c.go_to_location(world.get_random_location_from_navigation())
-        c.set_max_speed(float(1.0 + rng.uniform(0.0, 0.8)))
-    return vehicles, walkers, controllers
+    return vehicles, drv.walkers, [], drv
 
 
 def run(args) -> int:
@@ -186,7 +255,7 @@ def run(args) -> int:
                     break
             CarlaDataProvider._carla_actor_pool = {hero.id: hero}  # the oracle finds the ego by role_name 'hero'
             world.tick()
-            vehicles, walkers, controllers = _spawn_traffic(client, world, tm, rng, ep, args.tm_port,
+            vehicles, walkers, controllers, walk_drv = _spawn_traffic(client, world, tm, rng, ep, args.tm_port,
                                                             hero.get_transform())
             hero.set_autopilot(True, args.tm_port)
             tm.vehicle_percentage_speed_difference(hero, ep["speed_diff_pct"])
@@ -210,13 +279,16 @@ def run(args) -> int:
             # saved tick; frames where they disagree are dropped at dataset build (perception/collect_data.py is
             # imported by the running A/C collection, so this is a sidecar file instead of a frame field)
             tl_lines: list[str] = []
+            mesh_ids = {a.id for a in world.get_actors().filter("static.prop.mesh")}
             for _ in range(40):  # 2 s warm-up: traffic starts moving, sensors fill
+                walk_drv.step(client)
                 world.tick()
             for q in (q_l, q_c):
                 while not q.empty():
                     q.get()
             n_ticks = int(args.episode_s / DT)
             for tick in range(n_ticks):
+                walk_drv.step(client)
                 frame = world.tick()
                 ld, cd = q_l.get(timeout=10.0), q_c.get(timeout=10.0)
                 while ld.frame < frame:
@@ -234,6 +306,10 @@ def run(args) -> int:
                     if route is not None:
                         oracle.set_route(route)
                         bev = oracle.get(SensorFrame({}, frame, ego.t), ego)
+                        # no leaderboard parked cars in source B, so every static.prop.mesh is map furniture (Town01
+                        # cafe chairs, 1.04 x 0.11 m); the oracle files static.prop.mesh as vehicles (D-034) -> static
+                        bev.objects = [dataclasses.replace(o, kind="static") if o.id in mesh_ids else o
+                                       for o in bev.objects]
                         inp = {"LIDAR": (frame, lidar_array(ld.raw_data)),
                                "CAM_NARROW": (frame, bgra_array(cd.raw_data, ccfg.cam_height, ccfg.cam_width))}
                         n0 = col.n_saved
@@ -241,7 +317,8 @@ def run(args) -> int:
                         if col.n_saved > n0:
                             kept += 1.0 if ego.speed >= 0.5 else 0.1  # the dataset keeps 10 % of standstill
                             tl = hero.get_traffic_light()
-                            tl_lines.append(json.dumps({"tick": tick, "hero_tl_id": tl.id if tl is not None else None,
+                            tl_lines.append(json.dumps({"tick": tick, "speed_limit": ego.speed_limit,  # for the plausibility filter
+                                                     "hero_tl_id": tl.id if tl is not None else None,
                                                      "hero_tl_state": str(tl.get_state()).split(".")[-1].lower()
                                                      if tl is not None else "none"}) + "\n")
                     else:

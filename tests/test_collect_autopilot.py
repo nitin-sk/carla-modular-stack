@@ -13,6 +13,7 @@ from perception.collect_autopilot import (
     pseudo_route_xy,
     random_episode,
     town_targets,
+    walker_heading,
 )
 
 
@@ -56,4 +57,13 @@ def test_random_episode_is_reproducible_and_in_range():
     for k in range(50):
         e = random_episode(np.random.default_rng(k))
         assert e["weather"] in WEATHERS and 20 <= e["n_vehicles"] <= 80 and 10 <= e["n_walkers"] <= 60
-        assert 0.0 <= e["walker_cross_share"] <= 0.3
+        assert 0.3 <= e["walker_cross_share"] <= 0.6  # (c): more pedestrians near/on the road
+
+
+def test_walker_heading_points_at_the_target_and_reports_arrival():
+    """Walkers are steered by us (carla.WalkerControl), not CARLA's AI controller: AI-controlled walkers are
+    invisible to the LiDAR and report zero velocity (D-051, diagnosed with a semantic LiDAR)."""
+    dx, dy, arrived = walker_heading((0.0, 0.0), (3.0, 4.0))
+    assert (dx, dy) == pytest.approx((0.6, 0.8)) and not arrived
+    assert walker_heading((0.0, 0.0), (0.3, 0.4), arrive_m=1.0)[2]
+    assert walker_heading((1.0, 1.0), (1.0, 1.0))[:2] == (0.0, 0.0)
