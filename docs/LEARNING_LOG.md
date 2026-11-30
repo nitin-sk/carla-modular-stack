@@ -99,3 +99,9 @@
 - Learned: 50 epochs + pos_weight 5 lifted pedestrian recall at 10–20 m from 45 % to 57 % (visible), for −0.01 vehicle IoU. Box headings are fine (> 45° errors < 2 %), so the lane snap isn't needed. The tracked lead still shows about twice the hard braking of the truth at 2 Hz.
 - Open: the lead_accel excess at 20 Hz; pedestrian precision at 20–40 m.
 - Next: Nitin's review, then step 7 (agent wiring + smoke run + light smoothing offline).
+
+## 2026-11-29 (cont.): Phase 4 step 7
+- Built: bev/learned.py, b4.yaml (only bev.type + privileged differ), light smoother (N = 2 chosen on the selection split with light models retrained without it; C once), oracle logging (tested), smoke report, 20 Hz grid dumps + replay.
+- Learned: the CA tracker chosen on synthetic white noise turned correlated blob jitter into motion (28 % of parked cars "moving"), and smoke 1 fell to DS 49.6. A 20 Hz replay of real grids picked CV σ_z 0.5 (1.9 %); smoke 2 DS 65.1 vs B3 75.3. The 2 Hz replay couldn't show this.
+- Open: 26370 close-quarters deadlock with the wider learned boxes; CV lag on near-instant stops.
+- Next: Nitin's review of the smoke report, then dev20 × 3 seeds.

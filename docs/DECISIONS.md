@@ -957,3 +957,96 @@ Planner, safety layer and controller code paths are identical to fda0e1f; the co
 **Trade-offs / risks:** `no_reverse` hides real reversing; a 3-hit delay means a car that appears suddenly is treated as static for 0.1 s at 20 Hz; merged blobs of queued cars become one long box.
 **How we'll know it was right:** the step 7 smoke run's lead_accel distribution vs B3; B4's failure analysis (tracker-caused vs perception-caused).
 **Interview soundbite:** "A constant-acceleration filter followed CARLA's instant stops, but it overshot into reversing, which a TTC check reads as a car coming at you. So I constrained velocity to the direction of travel, accepting that a truly reversing car looks parked."
+**Replay caveat (Nitin):** the 2 Hz replay overstates lead slowness. The 3-hit velocity gate is 0.15 s at 20 Hz but 1.5 s at 2 Hz, so a newly confirmed lead reads 0 m/s for 1.5 s offline. That accounts for part of the mean lead speed bias (−0.75 m/s) and of the excess hard decelerations; the smoke run's 20 Hz logs are the real check.
+
+### Step 7: learned provider, light logic, smoke (2026-11-29)
+**Provider** (`bev/learned.py`, `configs/b4.yaml`):
+- Two merged LiDAR half-sweeps → pillars → U-Net `ped_b` → detections → B4 tracker → `attach_paths` with the oracle's `lane_paths`.
+- Map channels, stop-sign lines and the route are drawn from the HD map, exactly as the oracle does.
+- tl_stop: the route light is picked from the map (the collector's `light_for_route`, 60 m). Its state comes from the switched classifier (`light_v1` / `light_crop_v1`) passed through the `LightSmoother`; on "stop", that light's stop lines are drawn.
+- Camera frames go through the collector's JPEG q90 round trip. The preprocessing matches the caches exactly (max |Δ| = 0 on 3 frames).
+- `b4.yaml` differs from `b3.yaml` only in `name`, the header comment, `bev.type` and `privileged` (oracle_bev → hd_map).
+- Planner, safety and controller code are unchanged since fda0e1f (`git diff --stat`: only the `hd_map` label in `core/config.py` and B4-only tracker options).
+- **Not seen by B4, by design:** static props (cones, barriers) were never a training target; they reach B4 only if the net calls them vehicles.
+
+**Oracle logging, logging only** (`bev/compare.py`, tested: `tests/test_oracle_logging.py`):
+- The oracle BEV is computed after the control is decided, with no lane prediction.
+- Per-tick IoU cells for vehicles and pedestrians.
+- The overriding object's distance to the nearest oracle object; a **ghost** is > 2 m.
+- The oracle's in-lane lead and the true light state.
+
+**Light logic** (`perception/light_logic.py`, tested):
+- A stop is entered at once and released after `release_s` of uninterrupted "go".
+- "none" with a map light holds the last state; at a new light, unknown counts as go.
+- Defined in seconds: N go frames at 2 Hz = (N − 1) × 0.5 s.
+- **Choice set-up:** sequences are scored on the RAW 2 Hz frames, because the cache drops 90 % of standstill frames, i.e. most of the waiting at red lights. The light models used for the choice were **retrained without the selection groups** (`light_v1r`, `light_crop_v1r`; same recipe). `light_v1` had seen those frames in training, which would have made the errors look rarer. B4 keeps the accepted `light_v1` / `light_crop_v1`.
+- **Pre-fixed rule** (committed in e86f5cf before the sweep): the smallest N whose dangerous rate is within 0.5 points of the sweep's minimum over N = 1–8.
+
+**Selection split** (33 episodes, 11,457 frames; 2,135 stop and 622 go frames scored):
+
+| | dangerous stop → go | of which < 20 m | costly go → stop |
+|---|---|---|---|
+| raw switched classifier | 8.15 % (174) | 26 | 2.41 % (15) |
+| N = 1 (hold on none only) | 7.40 % (158) | 21 | 3.22 % (20) |
+| **N = 2 (release 0.5 s), chosen** | 7.07 % (151) | 17 | 11.74 % (73) |
+| N = 4 | 6.79 % (145) | 11 | 28.14 % (175) |
+| N = 8 | 6.65 % (142) | 8 | 47.11 % (293) |
+
+**Test on C (Town13), used once with N = 2** (B4's models; 632 stop and 143 go frames):
+
+| | dangerous stop → go | of which < 20 m | costly go → stop |
+|---|---|---|---|
+| raw switched | 7.91 % (50) | 28 | 11.19 % (16) |
+| N = 2 | **4.27 % (27)** | 10 | 19.58 % (28) |
+
+**Reading:** most of the remaining dangerous frames are long runs of misread lights that no release delay fixes. Every 0.5 s of delay costs about 0.5 s at each red → green change.
+
+**Plumbing (6673, `results/scratch/b4plumb`):** DS 100. Peak VRAM 7,441 MiB total next to CARLA; torch allocates 156 MiB. Stack latency p50 28 / p95 40 ms.
+
+**Smoke 1** (`results/scratch/b4smoke1`, e86f5cf, the 8 routes, seed 0):
+- Mean DS **49.6** vs B3 smoke 3 75.3. Overrides 8 → 248 raw (140 merged). Three routes hit Bench2Drive's 4,000-tick cap that B3 finished (22983, 26370, 36792).
+- **Cause** (20 Hz grid dumps on 26370 and 36792, `results/scratch/b4diag20`, `perception/replay20.py`):
+  - **The CA tracker turned jitter in the blob centres into motion.** 28 % of stationary cars were reported at ≥ 0.5 m/s, which switches on lane-following prediction. The resulting phantom merges and "collisions" caused emergency fallbacks and merge_side floods.
+  - The same jitter showed up as phantom hard braking of the lead: 17 % of lead ticks below −3.5 m/s² against 1.0 % in the truth.
+  - Box centres wander only ~0.1 m per car, but the error is correlated over time, so it isn't white noise.
+  - The synthetic sweep that chose CA (white noise) missed this. **The 2 Hz replay hid it too.**
+- **Fix (perception only), chosen by a rule fixed before the last three variants:** the lowest share of stationary cars at ≥ 0.5 m/s, among variants whose tracked below −3.5 share is at most 2× the truth.
+
+| tracker (20 Hz replay, 2 dev routes) | stationary ≥ 0.5 m/s | moving speed error p50 / p90 | lead below −3.5 / below −10 (truth 0.97 / 0.27 %) |
+|---|---|---|---|
+| CA, σ_z 0.15 (smoke 1) | 28.1 % | 0.70 / 2.79 | 17.0 / 2.0 % |
+| CA, σ_z 0.5 | 13.8 % | 0.46 / 2.63 | 4.9 / 0.26 % |
+| CV, σ_z 0.3 | 2.3 % | 0.20 / 2.03 | 0.44 / 0.03 % |
+| **CV, σ_z 0.5 (chosen)** | **1.9 %** | 0.17 / 2.12 | 0.49 / 0.0 % |
+| CV σ_a 2, σ_z 0.3 | 1.9 % | 0.18 / 2.10 | 0.50 / 0.0 % |
+
+  - The tie at 1.9 % went to the lower moving-speed error.
+  - **Trade-off:** CV lags CARLA's near-instant stops (KI-5). B4's tracked lead never shows below −10 m/s², so the safety layer's constant-acceleration lead prediction rarely triggers in B4.
+  - Fix (3) of D-051 (the CA model) is thus **reversed** for B4. The CA option stays in the code, tested.
+- **Box size:** learned boxes were too big. Selection split (10,355 matched vehicles): median +0.15 m wide, +0.17 m long, p90 +0.5 m wide. That bias is now removed before clamping (`SIZE_BIAS_M`). It was measured on the selection split, not on the smoke routes. On the dev dumps, the median width error goes from +0.29 to +0.14 m.
+- The tuning used 2 dev routes (26370, 36792) that are also smoke routes, so smoke 2 is optimistic on those two. dev20 and the held-out 200 are the real tests.
+
+**Smoke 2** (`results/scratch/b4smoke2`, 261801e; `results/scratch/b4smoke2/report.md`):
+
+| route | B3 smoke 3 DS (RC) | B4 DS (RC) | B4 notes |
+|---|---|---|---|
+| 10791 | 56.0 (56) | 36.3 (52) | blocked (as B3), plus 1 red light: the light was green and correctly read when we crossed the line at 1.9 m/s; it turned red inside the junction (timing, not a misread) |
+| 11658 | 28.8 (41) | 28.8 (41) | tick cap, as B3 |
+| 22983 | 100 | 100 | |
+| 24519 | 100 | 100 | |
+| 26023 | 57.9 (64) | 60.0 (100) | completes; 1 vehicle collision (B3 got stuck instead) |
+| 26370 | 100 | **36.1 (36)** | VehicleOpensDoorTwoWays: wider learned boxes beside parked cars (open door + size-bias tail), ego crept close, then every candidate collides at t = 0 → permanent emergency fallback (D-046's close-quarters deadlock, set off by perception). **Open, not tuned.** |
+| 36792 | 60.0 (100) | 60.0 (100) | same rear-end as B3 |
+| 6673 | 100 | 100 | |
+
+- **Mean DS** 75.3 → **65.1**.
+- **Collisions** 1 → 2 (1.20 → 2.54 /km).
+- **Red lights** 1 → 2.
+- **Overrides** raw 8 → 9 (9.6 → 11.4 /km), merged 7 → 8. No ghost-object overrides (every override's object had an oracle object within 2 m).
+- **Light ticks** (true → used): red → stop 1,296, green → go 579, green → stop 30, **red → go 0**.
+- **In-lane lead_accel at 20 Hz** (B3 vs B4; the safety layer's own estimate): −1 to −3.5: 3.86 vs 9.26 %; below −3.5: 5.54 vs 1.81 %; below −10: 2.46 vs 0.26 %. B4 sees hard braking later and gentler, the CV lag above.
+- **Online IoU vs the oracle:** vehicles 0.723, pedestrians 0.174 (oracle vehicles include static props, which B4 doesn't predict).
+- **Latency:** stack p50 / p95 B3 24.6 / 52.6 ms, B4 32.2 / 66.4 ms.
+  - BEV 16.7 / 25.9 ms: map 8.1, pillars 1.6, U-Net 1.9, tracker 1.4, light 3.1 / 12.1 ms.
+  - Oracle logging, 12 ms, is outside the stack time.
+- **Peak VRAM:** 7,852 MiB total next to CARLA.
