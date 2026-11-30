@@ -1050,3 +1050,20 @@ Planner, safety layer and controller code paths are identical to fda0e1f; the co
   - BEV 16.7 / 25.9 ms: map 8.1, pillars 1.6, U-Net 1.9, tracker 1.4, light 3.1 / 12.1 ms.
   - Oracle logging, 12 ms, is outside the stack time.
 - **Peak VRAM:** 7,852 MiB total next to CARLA.
+
+## D-054: B4 frozen at 44631da (Phase 4)
+**Context:** smoke 2 (D-053) after the perception-only fixes; Nitin, 2026-11-29: freeze, no more tuning.
+**Decision:** B4 = `configs/b4.yaml` at driving code **44631da** (later commits are docs/analysis only):
+- the learned BEV `ped_b`;
+- the switched light models with smoothing N = 2 (release after 0.5 s of go);
+- the CV tracker (σ_z 0.5, zero init, velocity after 3 hits, no_reverse);
+- box size-bias correction;
+- the planner, safety layer and controller of B3 (fda0e1f).
+Runs: `results/b4_dev` (dev20 × seeds 0–2, `eval/run_matrix.sh` defaults as b3_dev: chunk 10, timeout 180 s), then `results/b4_heldout` (200 held-out routes, seed 0).
+**Known costs, accepted as they are:**
+- **Braking-lead coverage largely lost.** The CV tracker lags CARLA's near-instant stops: on smoke 2, tracked lead_accel below −10 m/s² was 0.26 % of ticks vs B3's 2.46 %. The safety layer's constant-acceleration lead prediction (D-048 (a, ii)) therefore rarely triggers in B4. It is a perception limit, labelled "braking lead not seen" in the failure analysis.
+- **26370 deadlock:** wider learned boxes beside parked cars (open door, size-bias tail) lead into D-046's close-quarters deadlock. Not fixed.
+- **Smoke 2 is slightly optimistic:** the tracker was chosen on 20 Hz dumps of two smoke routes (26370, 36792), which are also dev20 routes. The held-out 200 is the clean test.
+- Static props (cones, barriers) are never predicted (D-051 revision).
+**How we'll know it was right:** paired ΔDS B4 − B3 on dev20 and held-out with bootstrap CIs; failure causes (step 10).
+**Interview soundbite:** "I froze the learned stack with its known gaps written down first: the tracker I could tune well against real jitter can't see CARLA's instant stops, so the hard-braking safety rule mostly goes quiet. That's part of the perception gap, and it's measured as such."
