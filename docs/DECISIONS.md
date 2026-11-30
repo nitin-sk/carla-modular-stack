@@ -1067,3 +1067,21 @@ Runs: `results/b4_dev` (dev20 × seeds 0–2, `eval/run_matrix.sh` defaults as b
 - Static props (cones, barriers) are never predicted (D-051 revision).
 **How we'll know it was right:** paired ΔDS B4 − B3 on dev20 and held-out with bootstrap CIs; failure causes (step 10).
 **Interview soundbite:** "I froze the learned stack with its known gaps written down first: the tracker I could tune well against real jitter can't see CARLA's instant stops, so the hard-braking safety rule mostly goes quiet. That's part of the perception gap, and it's measured as such."
+
+## D-055: B4 results and failure analysis (Phase 4 steps 8–10)
+**Context:** B4 frozen at 44631da (D-054); runs at f96ecf0 (adds only the analysis script). dev20 × 3 seeds (b3_dev settings) and held-out 200 at seed 0; `bench2drive_0.0.4_val.xml`, PRIVILEGED (pose, dense route, speed limit, HD map). Reports: `results/analysis/b4_dev/`, `results/analysis/b4_heldout/`.
+**Results (paired ΔDS B4 − B3, bootstrap 95 % CI over routes):**
+
+| slice | dev20 × 3 | held-out 200, seed 0 |
+|---|---|---|
+| all | 63.88 → 56.36, **−7.52 [−12.81, −2.61]** | 50.76 → 51.78, **+1.03 [−1.74, +3.92]** |
+| Town12 | −6.15 [−10.71, −2.10] (6 routes) | +2.05 [−1.97, +6.18] (124) |
+| Town13 (unseen) | −6.35 [−29.59, +13.33] (3) | −2.73 [−6.36, +0.52] (38) |
+| collisions / km | 0.97 → 2.46 | 0.75 → 2.31 |
+| red lights (per km) | 4 → 7 (0.78 → 1.44) | 10 → 8 (0.83 → 0.64) |
+| overrides raw / merged per km | 53.7 / 14.3 → 21.5 / 13.5 | 61.0 / 25.9 → 31.1 / 20.8 |
+
+**Failure causes (held-out, 170 B4 events):** 130 same as B3 (mostly stalls: 119 of 133). Of the 29 collisions, 15 were static traffic-warning props in ConstructionObstacle routes. Those props were never a training target (D-051), so they're a known gap by design, not a model failure. The other collisions: 4 same as B3; 4 SequentialLaneChange, 2 MergerIntoSlowTrafficV2, 2 VehicleTurningRoute (vehicles beside or merging, not in lane, inferred missed or late); 2 VehicleTurningRoutePedestrian (pedestrians). Stalls new to B4: 7 false/oversized object, 4 planner limit/deadlock, 3 other. Red lights: 7 same as B3, 1 light timing.
+Dev hand labels for the 9 off-lane events: 18868 × 3 = static prop; 24519 = late pedestrian (pedestrian IoU 0 until 0.5 s before impact); 26023 × 3 = merging car (vehicle IoU 0.6 → 0.3, no merge_side override; inferred); 25134 × 3 = T-junction crossing traffic at ≤ 3.4 m/s (no crossing override in B4 dev; inferred velocity/crossing miss).
+**Reading:** on held-out, B4 matches B3's DS (the CI includes 0) but has 3× the collisions. DS hides this because B3 loses as much score to stalls and tick-cap timeouts as B4 loses to collisions. The dev subset (20 routes, used for tuning B1–B3) overstates the gap. Fewer raw overrides in B4 mostly means fewer merge_side flickers, not better safety.
+**Interview soundbite:** "Swapping oracle perception for a LiDAR U-Net left driving score unchanged on 200 held-out routes but tripled collisions per km, and half of those came from one class we deliberately never trained on: construction props."

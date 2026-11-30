@@ -105,3 +105,10 @@
 - Learned: the CA tracker chosen on synthetic white noise turned correlated blob jitter into motion (28 % of parked cars "moving"), and smoke 1 fell to DS 49.6. A 20 Hz replay of real grids picked CV σ_z 0.5 (1.9 %); smoke 2 DS 65.1 vs B3 75.3. The 2 Hz replay couldn't show this.
 - Open: 26370 close-quarters deadlock with the wider learned boxes; CV lag on near-instant stops.
 - Next: Nitin's review of the smoke report, then dev20 × 3 seeds.
+
+## 2026-11-30: B4 runs and failure analysis (Phase 4 steps 8–10)
+- Ran B4 (frozen 44631da) dev20 × 3 and held-out 200 at seed 0; no crashes.
+- ΔDS B4 − B3: dev −7.5 [−12.8, −2.6]; held-out +1.0 [−1.7, +3.9]; Town13 (unseen) −2.7 [−6.4, +0.5].
+- Collisions per km about 3× B3 on both; 15/29 held-out collisions are static traffic-warning props (not a training target, D-051).
+- Learned: DS can hide a safety regression; the dev subset (also used for tuning) was a pessimistic estimate here.
+- Next: Phase 4 gate (IoU vs closed-loop plot, review questions), then wait for go-ahead.
