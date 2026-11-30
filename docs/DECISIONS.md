@@ -922,3 +922,38 @@ Planner, safety layer and controller code paths are identical to fda0e1f; the co
 **Light logic for step 7 (plan only; to be evaluated offline on C's frame sequences in step 7):**
 - Asymmetric temporal smoothing: a stop is entered at once, and released only after N consecutive "go" frames.
 - "none" while the map shows a route light means unknown: hold the last state.
+**Pedestrian round outcome (selection split, best epoch by mean IoU):**
+| run | best epoch | veh IoU | ped IoU | train min |
+|---|---|---|---|---|
+| ped_v1r (25 ep) | 24 | 0.812 | 0.432 | 18.6 |
+| ped_a (50 ep) | 49 | 0.816 | 0.504 | 37.0 |
+| **ped_b (50 ep, pos_weight 5)** | 39 | 0.810 | **0.517** | 37.1 |
+- **Chosen: `ped_b`** by the fixed rule: its vehicle IoU (0.810) is within 0.01 of ped_v1r's (0.812).
+- **Test on C, used once** (`results/phase4/eval_test_ped_b`; v1 re-run with the new metric in `eval_test_bev_v1`):
+  - Pedestrian IoU vs visible 0.339 (v1 0.309). Recall vs visible by band: 72.3 / 57.2 / 27.9 / 20.0 % (v1 72.3 / 44.7 / 20.9 / 0 %). Either-channel recall vs all: 72.2 / 62.6 / 27.0 / 8.9 % (v1 74.1 / 51.1 / 25.8 / 5.4 %).
+  - Pedestrian blob precision at 20–40 m fell from 45.5 % to 36.6 % (n = 71).
+  - Vehicles are slightly worse: IoU 0.808 (v1 0.819); recall vs visible at 40–64 m 93.5 % (v1 95.6 %). ped_b also trained on about 11 % less data (the held-out groups).
+- **B4 uses `ped_b`** with the switched light models.
+
+## D-053: Detections from the learned grid and the B4 tracker (Phase 4 step 6)
+**Context:** B4 must turn the learned grid into tracks with velocities and lane-following predictions, like B3's oracle tracks. B3's tracker fed the safety layer phantom decelerations (two-point velocity init; CV lag after CARLA's near-instant stops, KI-5).
+**Options considered:** (a) the B3 tracker unchanged; (b) the three fixes from D-051 §6 behind config flags; (c) a learned detection head.
+**Decision:** (b), test-first (`tests/test_tracking_b4.py`, 8 tests):
+- **Detections** (`perception/detect.py`): connected components at p > 0.5. Vehicles become PCA boxes (the major axis gives the heading, ambiguous by 180°), with length clamped to 3.6–12 m and width to 1.7–3 m; blobs under 3 cells are dropped. Pedestrians become 1 m footprints.
+- **Fix 1:** velocity starts at 0 with a large covariance and is output only after 3 hits (`init_velocity="zero"`, `velocity_after_hits=3`).
+- **Fix 2:** `attach_paths` uses the oracle's `lane_paths` and its speed rule (≥ 0.5 m/s). The yaw comes from the velocity, which resolves the 180° ambiguity.
+- **Fix 3:** a constant-acceleration Kalman filter (`motion="ca"`) with white-jerk noise and a Singer acceleration decay (tau_a = 1 s). sigma_j was swept over 10–60 on synthetic stops; 10 gave a stop lag p50 of 0.05 s and jitter of 0.59 m/s, while 60 failed the jitter test (1.47 m/s).
+- **`no_reverse`:** the CA filter overshoots a hard stop to −2 to −3 m/s, which looks like a phantom closing speed. So velocity against the established heading is set to 0. **Known limit: a vehicle that genuinely reverses appears stopped.**
+- Defaults keep B3's behaviour; only B4's config turns the fixes on.
+
+**Offline replay on C** (`perception/replay_tracker.py`, `results/phase4/eval_test_ped_b/replay.json`; caveat: 2 Hz, dt 0.5 s, gate 6 m):
+- **Matched-vehicle velocity error, p50 / p90:** 0.70 / 3.59 m/s at 0–20 m; 0.88 / 3.81 m/s at 20–40 m; 1.21 / 7.97 m/s at 40 m+.
+- **Heading error (mod 180°), p50 / p90 / share over 45°:** moving vehicles (box) 1.2° / 6.1° / 0.9 %; moving vehicles (velocity heading) 1.4° / 9.4° / 1.2 %; stationary vehicles 1.7° / 7.8° / 1.7 % (n = 5,184).
+  - Stationary vehicles are not "many > 45°", so the HD-map lane snap (`--snap-town`) stays an unused option, off for B4. It was never run.
+- **Lead vehicle:**
+  - matched in 2,110 of 2,542 frames that have a true lead (83 %);
+  - lead speed error |p50| 0.69 m/s, |p90| 4.03 m/s, mean −0.75 m/s (tracked slower than true).
+- **Lead deceleration share (2 Hz differences), truth vs tracked:** −1 to −3.5 m/s²: 7.2 % vs 11.9 %; below −3.5: 6.5 % vs 13.5 %; below −10: 1.6 % vs 2.3 %. **The tracked lead brakes hard about twice as often as the truth.** It could cause needless TTC brakes. The 20 Hz comparison with B3 follows in step 7's smoke run.
+**Trade-offs / risks:** `no_reverse` hides real reversing; a 3-hit delay means a car that appears suddenly is treated as static for 0.1 s at 20 Hz; merged blobs of queued cars become one long box.
+**How we'll know it was right:** the step 7 smoke run's lead_accel distribution vs B3; B4's failure analysis (tracker-caused vs perception-caused).
+**Interview soundbite:** "A constant-acceleration filter followed CARLA's instant stops, but it overshot into reversing, which a TTC check reads as a car coming at you. So I constrained velocity to the direction of travel, accepting that a truly reversing car looks parked."

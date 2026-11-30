@@ -202,7 +202,7 @@ def main() -> int:
         md.append(f"| {c} | {iou_vis[k][0] / max(iou_vis[k][1], 1):.3f} | {iou_all[k][0] / max(iou_all[k][1], 1):.3f} |")
     for c in CHANNELS:
         md += ["", f"**{c}** | " + " | ".join(f"{lo}-{hi} m" for lo, hi in BANDS), "|---" * (len(BANDS) + 1) + "|"]
-        for kind, label in (("recall_all", "recall vs all"), ("recall_visible", "recall vs visible"),
+        for kind, label in (("recall_all", "recall vs all"), ("recall_visible", "recall vs visible"), ("recall_any_channel", "recall, either channel"),
                             ("precision", "precision (blobs)")):
             md.append(f"| {label} | " + " | ".join(_pct(*om[c][kind][f'{lo}-{hi}']) for lo, hi in BANDS) + " |")
     md += ["", "light confusion (rows = label, cols = predicted; stop, go, none):", str(cm.tolist()),

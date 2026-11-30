@@ -38,6 +38,34 @@ def _ego(wx, wy, pose):
     return c * dx + s * dy, -s * dx + c * dy
 
 
+def _ang180(d: float) -> float:
+    """|angle| folded to [0, 90] degrees: a box's heading is ambiguous by 180°."""
+    d = abs(math.degrees(d)) % 180.0
+    return min(d, 180.0 - d)
+
+
+def _lane_snapper(town: str):
+    """Optional (D-053): a stationary vehicle's yaw snapped to the HD-map lane direction at its position, only when
+    it lies in a driving lane (within half a lane width of the centre). Map from the OpenDRIVE file, no server."""
+    import os
+
+    import carla
+
+    maps = Path(os.environ.get("CARLA_ROOT", str(Path.home() / "av/carla"))) / "CarlaUE4/Content/Carla/Maps"
+    xodr = next(p for p in (maps / "OpenDrive" / f"{town}.xodr", maps / town / "OpenDrive" / f"{town}.xodr")
+                if p.exists())  # large maps (Town12/13) keep theirs in their own folder
+    cmap = carla.Map(town, xodr.read_text())
+
+    def snap(track, _truth_yaw) -> float:
+        wp = cmap.get_waypoint(carla.Location(x=track.x, y=track.y), project_to_road=False,
+                               lane_type=carla.LaneType.Driving)
+        if wp is None or wp.transform.location.distance(carla.Location(x=track.x, y=track.y)) > wp.lane_width / 2:
+            return track.yaw
+        return math.radians(wp.transform.rotation.yaw)
+
+    return snap
+
+
 def lead_of(items, pose):
     """Nearest object ahead within the lane (straight-lane approximation in the ego frame): (id, gap, speed along
     the ego heading). items: (id, world x, world y, world vx, world vy)."""
@@ -61,6 +89,7 @@ def main() -> int:
     ap.add_argument("--bev", required=True)
     ap.add_argument("--cache", default="data/cache")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--snap-town", default=None, help="snap stationary vehicles' yaw to the lane (e.g. Town13)")
     a = ap.parse_args()
     dev, spec = torch.device("cuda"), GridSpec()
     d = Path(a.cache) / "val"
@@ -72,7 +101,8 @@ def main() -> int:
     episodes = defaultdict(list)
     for i, r in enumerate(index):
         episodes[str(Path(r["path"]).parent)].append(i)
-    vel_err = defaultdict(list)
+    vel_err, yaw_err = defaultdict(list), defaultdict(list)
+    snap = _lane_snapper(a.snap_town) if a.snap_town else None
     acc_true, acc_trk, lead_speed_err, lead_found = [], [], [], [0, 0]
     for rows in episodes.values():
         trk = MultiObjectTracker(TrackerConfig(**B4_TRACKER, gate_m=6.0))
@@ -84,19 +114,26 @@ def main() -> int:
                 prob = torch.sigmoid(model(torch.from_numpy(np.asarray(feats[i:i + 1], np.float32)).to(dev)).float())
             tracks = trk.update(detections_from_grid(prob[0].cpu().numpy(), pose, spec), t)
             c, s = math.cos(pose[2]), math.sin(pose[2])
-            truth = []
+            truth, truth_yaw = [], {}
             for o in objs[i]:
                 if int(o["kind"]) != 0:
                     continue
                 wx, wy = pose[0] + c * o["f"] - s * o["r"], pose[1] + s * o["f"] + c * o["r"]
                 truth.append((int(o["id"]), wx, wy, c * o["vf"] - s * o["vr"], s * o["vf"] + c * o["vr"]))
+                truth_yaw[int(o["id"])] = float(o["yaw"]) + pose[2]
             veh = [tr for tr in tracks if tr.kind == "vehicle"]
-            for _, wx, wy, vx, vy in truth:  # velocity error of matched tracks (centre within 1.5 m)
+            for oid, wx, wy, vx, vy in truth:  # matched tracks (centre within 1.5 m)
                 m = min(veh, key=lambda tr: math.hypot(tr.x - wx, tr.y - wy), default=None)
                 if m is not None and math.hypot(m.x - wx, m.y - wy) < 1.5:
                     dist = math.hypot(*_ego(wx, wy, pose))
                     band = "0-20" if dist < 20 else "20-40" if dist < 40 else "40+"
                     vel_err[band].append(math.hypot(m.vx - vx, m.vy - vy))
+                    ty = truth_yaw[oid]
+                    moving = math.hypot(vx, vy) >= 0.5
+                    yaw = snap(m, ty) if (snap is not None and not moving) else m.yaw
+                    yaw_err["moving" if moving else "stationary"].append(_ang180(yaw - ty))
+                    if moving and math.hypot(m.vx, m.vy) >= 0.5:  # B4's yaw for moving vehicles (attach_paths)
+                        yaw_err["moving, velocity heading"].append(_ang180(math.atan2(m.vy, m.vx) - ty))
             lt = lead_of(truth, pose)
             lk = lead_of([(tr.id, tr.x, tr.y, tr.vx, tr.vy) for tr in veh], pose)
             if lt is not None:
@@ -114,6 +151,11 @@ def main() -> int:
         "frames": len(index), "episodes": len(episodes),
         "velocity_error_mps": {b: {"n": len(v), "p50": round(float(np.median(v)), 2),
                                    "p90": round(float(np.percentile(v, 90)), 2)} for b, v in sorted(vel_err.items())},
+        "heading_error_deg_mod180": {k: {"n": len(v), "p50": round(float(np.median(v)), 1),
+                                         "p90": round(float(np.percentile(v, 90)), 1),
+                                         "pct_over_45": round(100 * float(np.mean(np.asarray(v) > 45)), 1)}
+                                     for k, v in sorted(yaw_err.items())},
+        "stationary_yaw_snapped_to_lane": bool(snap),
         "lead_found": {"tracked_matches_true_lead": lead_found[0], "frames_with_true_lead": lead_found[1]},
         "lead_speed_error_mps": {"p50_abs": round(float(np.median(np.abs(e))), 2) if len(e) else None,
                                  "p90_abs": round(float(np.percentile(np.abs(e), 90)), 2) if len(e) else None,

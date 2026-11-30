@@ -93,3 +93,9 @@
 - Learned: vehicles are easy for LiDAR (IoU 0.82; recall ≥ 93 % to 40 m); pedestrians are hard beyond 10 m (recall vs visible 45 % at 10–20 m), and crossing groups fragment into single cells. The light crop trades near-range for far-range accuracy, so switching by map distance takes the best of each.
 - Open: pedestrian recall; the late start of the pedestrian channel in training (IoU 0 until epoch ~13).
 - Next: Nitin's review of the step 5 report before detections/tracker (step 6).
+
+## 2026-11-29 (cont.): Phase 4 pedestrian round + step 6
+- Built: a grouped selection split; 3 pedestrian runs; detections from the grid; tracker fixes (zero init, lane paths, CA + no_reverse); a 2 Hz replay on C with heading error.
+- Learned: 50 epochs + pos_weight 5 lifted pedestrian recall at 10–20 m from 45 % to 57 % (visible), for −0.01 vehicle IoU. Box headings are fine (> 45° errors < 2 %), so the lane snap isn't needed. The tracked lead still shows about twice the hard braking of the truth at 2 Hz.
+- Open: the lead_accel excess at 20 Hz; pedestrian precision at 20–40 m.
+- Next: Nitin's review, then step 7 (agent wiring + smoke run + light smoothing offline).
