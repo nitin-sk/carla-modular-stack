@@ -42,7 +42,7 @@ from planning.safety import SafetyConfig, TTCSafetyLayer, in_lane_lead
 
 DT = 0.05  # the leaderboard runs at 20 Hz
 
-BEV_PROVIDERS = {"oracle": (OracleBEV, OracleBEVConfig)}
+BEV_PROVIDERS = {"oracle": (OracleBEV, OracleBEVConfig)}  # "learned" is imported on demand (torch; B4, D-053)
 PLANNERS = {"route_follow": (RouteFollower, RouteFollowConfig), "lattice": (LatticePlanner, LatticeConfig)}
 TERMS = ("lat_jerk", "lon_jerk", "offset", "speed", "proximity", "consistency", "lane_change", "oncoming",
          "progress")
@@ -124,10 +124,18 @@ class ModularAgent(AutonomousAgent):
         self.bev = None
         self.video = None
         if self.cfg.bev.type != "none":
+            if self.cfg.bev.type == "learned" and "learned" not in BEV_PROVIDERS:
+                from bev.learned import LearnedBEV, LearnedBEVConfig
+                BEV_PROVIDERS["learned"] = (LearnedBEV, LearnedBEVConfig)
             b_cls, b_params = BEV_PROVIDERS[self.cfg.bev.type]
             bev_cfg = build_params(b_params, self.cfg.bev.params, "bev")
             self.bev = b_cls(bev_cfg)
             self.bev.set_route(self.route)
+            # B4 logging only (D-053): the oracle BEV on the same tick, computed after the control is decided
+            self._oracle = None
+            if self.cfg.bev.type == "learned" and getattr(bev_cfg, "log_oracle", False):
+                self._oracle = OracleBEV(OracleBEVConfig(lane_prediction=False))
+                self._oracle.set_route(self.route)
             if getattr(bev_cfg, "video", False):
                 self.video = VideoWriter(self.log_dir / f"{self.save_name}_bev.mp4")
         self.ticks = TickLogger(self.log_dir / f"{self.save_name}.csv") if self.cfg.log_every_tick else None
@@ -144,7 +152,11 @@ class ModularAgent(AutonomousAgent):
     def sensors(self):
         # B0-B3 need only speed. Every camera costs rendering time (DummyAgent's suite ran at 1.1x real time).
         # Data collection (D-051) adds one LiDAR and the narrow front camera.
-        return sensor_specs(self._collect_cfg)
+        specs = sensor_specs(self._collect_cfg)
+        if hasattr(self.bev, "sensor_specs"):  # the learned BEV declares its rig (LiDAR + narrow camera, D-051)
+            have = {s["id"] for s in specs}
+            specs += [s for s in self.bev.sensor_specs() if s["id"] not in have]
+        return specs
 
     def run_step(self, input_data, timestamp):
         t0 = time.perf_counter()
@@ -168,7 +180,7 @@ class ModularAgent(AutonomousAgent):
         ego = self._ego_state(hero, input_data, timestamp)
 
         tb = time.perf_counter()
-        bev: BEV | None = self.bev.get(SensorFrame({}, ego.frame, ego.t), ego) if self.bev is not None else None
+        bev: BEV | None = self.bev.get(SensorFrame(input_data, ego.frame, ego.t), ego) if self.bev is not None else None
         t1 = time.perf_counter()
         traj = self.planner.plan(bev, ego, self.route)
         t2 = time.perf_counter()
@@ -191,6 +203,7 @@ class ModularAgent(AutonomousAgent):
                                         text=f"t {ego.t:6.1f} s  v {ego.speed:4.1f} m/s  bev {lat['bev']:4.1f} ms"))
         if self.collector is not None:  # reads only; after the control is decided (D-051)
             self.collector.step(self._n, input_data, ego, bev, self.route)
+        learned_row = self._learned_row(bev, ego, traj) if getattr(self, "_oracle", None) is not None else {}
         for k, v in lat.items():
             self._lat.setdefault(k, []).append(v)
         self._log_candidates()
@@ -233,6 +246,7 @@ class ModularAgent(AutonomousAgent):
                 # logging only (D-048 update): in-lane lead bumper gap and speed, NaN if none
                 **dict(zip(("lead_gap_m", "lead_speed"),
                            in_lane_lead(traj.info, list(bev.objects) if bev is not None else []))),
+                **learned_row,
             })
         self._n += 1
         return carla.VehicleControl(steer=ctrl.steer, throttle=ctrl.throttle, brake=ctrl.brake)
@@ -250,6 +264,25 @@ class ModularAgent(AutonomousAgent):
                 # logging only (D-048 update (a, ii)): the layer's own speed-slope estimate for the in-lane lead
                 # [m/s²] (from get_velocity, not recorder positions); NaN if no lead or not enough history yet
                 "lead_accel": float(d.get("lead_accel", float("nan")))}
+
+    def _learned_row(self, bev: BEV, ego: EgoState, traj) -> dict:
+        """B4 logging only (D-053), after the control is decided: the learned provider's debug, the oracle BEV of
+        the same tick against it (tests/test_oracle_logging.py), the oracle's in-lane lead and the true light state."""
+        from bev.compare import compare_to_oracle
+
+        t0 = time.perf_counter()
+        ob = self._oracle.get(SensorFrame({}, ego.frame, ego.t), ego)
+        dbg = dict(self.bev.debug)
+        lid = dbg.get("light_id", -1)
+        true = "none"
+        if lid is not None and lid >= 0:
+            a = CarlaDataProvider.get_world().get_actor(int(lid))
+            true = str(a.get_state()).split(".")[-1].lower() if a is not None else "none"
+        row = {**dbg, "light_true": true,
+               **compare_to_oracle(bev, ob, self.safety.debug["safety_obj"] if self.safety is not None else None),
+               **dict(zip(("oracle_lead_gap_m", "oracle_lead_speed"), in_lane_lead(traj.info, list(ob.objects))))}
+        row["lat_oracle_log_ms"] = (time.perf_counter() - t0) * 1e3
+        return row
 
     @staticmethod
     def _nearest(bev: BEV | None, ego: EgoState, kinds: tuple[str, ...]) -> float:
@@ -284,6 +317,8 @@ class ModularAgent(AutonomousAgent):
             "latency_ms": {k: {"p50": pct(v, 50), "p95": pct(v, 95), "max": max(v)} for k, v in self._lat.items()},
             "vehicle_geometry": {"source": self._geom_source, **(g.__dict__ if g else {}),
                                  "raw_first_tick": getattr(self, "_geom_raw_first", None)},
+            **({"torch_peak_vram_mib": round(__import__("torch").cuda.max_memory_allocated() / 2**20)}
+               if self.cfg.bev.type == "learned" else {}),
             **({"collect": {"frames": self.collector.n_saved, "bytes": self.collector.bytes_saved,
                             "save_ms_p50": pct(self.collector.save_ms, 50),
                             "save_ms_p95": pct(self.collector.save_ms, 95)}} if self.collector else {}),

@@ -111,7 +111,16 @@ def train_bev(a, out: Path, dev) -> dict:
 def train_light(a, out: Path, dev) -> dict:
     tr = LightDataset(Path(a.cache) / "train", augment=True)
     va = LightDataset(Path(a.cache) / "val")
-    counts = np.bincount(tr.cls, minlength=3).astype(np.float64)
+    tr_cls = tr.cls
+    if a.select:  # D-053: held-out training groups, for choosing the step 7 light smoothing N on unseen frames
+        index = json.loads((Path(a.index_cache) / "train" / "index.json").read_text())  # crop cache has no index
+        sel = selection_split(index, frac=0.1, seed=0)
+        assert len(sel) == len(tr), "index and light cache disagree"
+        va = torch.utils.data.Subset(LightDataset(Path(a.cache) / "train"), np.where(sel)[0].tolist())
+        tr = torch.utils.data.Subset(tr, np.where(~sel)[0].tolist())
+        tr_cls = tr_cls[~sel]
+        (out / "split.json").write_text(json.dumps({"train_rows": int((~sel).sum()), "select_rows": int(sel.sum())}))
+    counts = np.bincount(tr_cls, minlength=3).astype(np.float64)
     w = torch.tensor((counts.sum() / (3 * np.maximum(counts, 1))) ** 0.5, dtype=torch.float32, device=dev)
     model = LightNet().to(dev).to(memory_format=torch.channels_last)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
@@ -170,6 +179,7 @@ def main() -> int:
     ap.add_argument("--lr", type=float, default=None)
     ap.add_argument("--workers", type=int, default=10)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--index-cache", default="data/cache", help="where train/index.json lives (with --select)")
     ap.add_argument("--select", action="store_true", help="validate on the held-out training episodes (D-052)")
     ap.add_argument("--ped-pos-weight", type=float, default=1.0, help="BCE positive weight, pedestrian channel")
     a = ap.parse_args()
