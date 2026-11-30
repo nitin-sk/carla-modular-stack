@@ -27,6 +27,9 @@ CAR_LENGTH_M = (3.6, 12.0)  # small car .. bus (blobs of queued cars can merge: 
 CAR_WIDTH_M = (1.7, 3.0)
 PED_SIZE_M = 1.0
 MIN_VEHICLE_CELLS = 3
+# Blob boxes come out larger than the car: median (detected - true) on the selection split (ped_b, 10,355 matched
+# vehicles with >= 20 points) was length +0.17 m, width +0.15 m; removed before clamping (D-053 step 7).
+SIZE_BIAS_M = (0.17, 0.15)
 MIN_PATH_SPEED = 0.5  # the oracle's rule for lane-following prediction
 
 
@@ -53,8 +56,8 @@ def detections_from_grid(grid: np.ndarray, pose, spec: GridSpec, thr: float = 0.
         yaw = math.atan2(major[1], major[0])
         u = (w - ctr) @ major
         v = (w - ctr) @ np.array([-major[1], major[0]])
-        L = float(np.clip(u.max() - u.min() + spec.res, *CAR_LENGTH_M))
-        W = float(np.clip(v.max() - v.min() + spec.res, *CAR_WIDTH_M))
+        L = float(np.clip(u.max() - u.min() + spec.res - SIZE_BIAS_M[0], *CAR_LENGTH_M))
+        W = float(np.clip(v.max() - v.min() + spec.res - SIZE_BIAS_M[1], *CAR_WIDTH_M))
         # the box centre is the middle of the blob's extent, not its mean (a half-occluded car is lopsided)
         cx = ctr + major * (u.max() + u.min()) / 2 + np.array([-major[1], major[0]]) * (v.max() + v.min()) / 2
         out.append(Detection(x=float(cx[0]), y=float(cx[1]), yaw=yaw, length=L, width=W, kind="vehicle"))

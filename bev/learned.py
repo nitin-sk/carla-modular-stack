@@ -41,7 +41,9 @@ from perception.pillars import pillar_features
 from planning.route import project
 from planning.tracking import MultiObjectTracker, TrackerConfig
 
-B4_TRACKER = {"motion": "ca", "init_velocity": "zero", "velocity_after_hits": 3, "no_reverse": True}
+# D-053 step 7: CV with sigma_z 0.5 replaced the CA model after the 20 Hz replay of smoke-1 grids (dev routes):
+# CA gave 28 % of stationary cars >= 0.5 m/s and 17 % phantom hard braking of the lead; CV 1.9 % and 0.5 %.
+B4_TRACKER = {"motion": "cv", "sigma_z": 0.5, "init_velocity": "zero", "velocity_after_hits": 3, "no_reverse": True}
 
 
 @dataclass
@@ -52,13 +54,15 @@ class LearnedBEVConfig:
     threshold: float = 0.5  # fixed, as in the offline evaluation (nothing tuned closed-loop)
     crop_beyond_m: float = 20.0  # D-052 distance switch
     light_range_m: float = 60.0  # the collector's label range
-    light_release_s: float = 0.0  # set from the offline sweep (D-053)
+    light_release_s: float = 0.5  # N = 2 at 2 Hz, chosen on the selection split by the pre-fixed rule (D-053)
     jpeg_roundtrip: bool = True  # the training images went through the collector's q90 JPEG
     tracker: dict = field(default_factory=lambda: dict(B4_TRACKER))
     lane_prediction: bool = True
     prediction_horizon_s: float = 5.5  # as OracleBEVConfig
     video: bool = False
     log_oracle: bool = True  # logging only: oracle BEV every tick, after control (IoU, ghost checks; D-053)
+    dump_dir: str = ""  # diagnostics only (scratch runs): learned + oracle grids and objects every dump_every ticks
+    dump_every: int = 10
 
 
 class LearnedBEV:
@@ -145,6 +149,7 @@ class LearnedBEV:
             with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
                 prob = torch.sigmoid(self.unet(feats).float())[0].cpu().numpy()
             t_net = time.perf_counter()
+            self.last_prob = prob
             grid[3] = (prob[0] > self.cfg.threshold).astype(np.float32)
             grid[4] = (prob[1] > self.cfg.threshold).astype(np.float32)
             dets = detections_from_grid(prob, pose, sp, self.cfg.threshold)

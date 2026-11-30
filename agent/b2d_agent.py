@@ -282,6 +282,18 @@ class ModularAgent(AutonomousAgent):
                **compare_to_oracle(bev, ob, self.safety.debug["safety_obj"] if self.safety is not None else None),
                **dict(zip(("oracle_lead_gap_m", "oracle_lead_speed"), in_lane_lead(traj.info, list(ob.objects))))}
         row["lat_oracle_log_ms"] = (time.perf_counter() - t0) * 1e3
+        dump = getattr(self.bev.cfg, "dump_dir", "")
+        if dump and self._n % self.bev.cfg.dump_every == 0:  # diagnostics only (scratch)
+            def objs(b):
+                return np.array([(o.id, o.x, o.y, o.vx, o.vy, o.length, o.width, o.yaw, ["vehicle", "pedestrian",
+                                  "cyclist", "static"].index(o.kind)) for o in b.objects], float).reshape(-1, 9)
+            d = Path(dump)
+            d.mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(d / f"{self.save_name.split('_rep')[0]}_{self._n:05d}.npz", learned=bev.grid,
+                                oracle=ob.grid, prob=getattr(self.bev, "last_prob", np.zeros(0)),
+                                learned_objs=objs(bev), oracle_objs=objs(ob), pose=np.array([ego.x, ego.y, ego.yaw,
+                                ego.speed, ego.t]), info=json.dumps({k: traj.info.get(k) for k in
+                                                                     ("stops", "blockers", "chosen_kind")}, default=str))
         return row
 
     @staticmethod
