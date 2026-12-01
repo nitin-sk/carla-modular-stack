@@ -362,3 +362,35 @@ B1 loses 65 % of its held-out DS to TickRuntime timeouts and 30 % to "Agent got 
 - The planner, not perception or safety, limits the score: it can't leave a boxed-in parking spot (the D-046 close-quarters deadlock) or borrow the oncoming lane to pass an obstacle, so it waits until a timeout. B0 just drives through (and collides: 13.3 / km).
 - For B4, the perception gap is measured against B3, which already loses most DS to not finishing. A learned BEV mostly changes infractions and blocking on routes that B3 finishes, so the comparison should look at per-route ΔDS and the failure-cause breakdown, not only the mean.
 </details>
+
+## Phase 4: Learned BEV → B4
+
+**Q1.** Held-out ΔDS B4 − B3 was +1.0 [−1.7, +3.9], yet collisions per km went from 0.75 to 2.31. How can both be true, and what would you report?
+<details><summary>Model answer</summary>
+
+DS = route completion × product of infraction penalties, so a stall that hits the tick cap and a collision can cost about the same. B3 stalls in front of construction props (no collision, RC ≈ 30); B4 drives a bit further, hits one prop, and takes the 0.65 penalty. On those 22 routes B4 actually *loses* (−6.3 [−10.6, −1.4]); elsewhere it gains slightly (+1.9, CI includes 0). Report DS with its CI **and** collisions per km, with and without props (1.11 vs 2.31), and the per-pocket breakdown, never DS alone.
+</details>
+
+**Q2.** Smoke 1 with a constant-acceleration tracker scored DS 49.6 with 248 overrides. What was wrong, how did you find it, and what did the fix cost?
+<details><summary>Model answer</summary>
+
+Blob-centre jitter of a few tenths of a metre became velocity and acceleration: 28 % of parked cars were reported as moving, and 17 % of lead ticks showed phantom hard braking, so the safety layer kept firing. A 2 Hz replay hid it (the 3-hit gate is 1.5 s there); a 20 Hz replay of dumped grids exposed it. The fix: a CV model, σ_z 0.5, chosen by a pre-fixed rule (1.9 % / 0.5 %). The cost: real braking leads are now mostly reported late, which is part of why side and merge cases got worse (D-054).
+</details>
+
+**Q3.** Why did the merge_side override fire so much less in B4 (active ticks 8,063 → 1,060), and why is "less flicker" the wrong explanation?
+<details><summary>Model answer</summary>
+
+Flicker would cut raw on/off events but keep the episode count and active time roughly the same. Here merged episodes fell 46 % and active time 87 %, and 10 routes lost merge_side entirely. The side cars were in the BEV (vehicle IoU 0.6–0.9 in the 2 s before each impact), but merge_side needs the car's velocity and predicted lane path. With zero-initialised velocity, a 3-hit gate and a smooth CV filter, a car cutting in looks slower or later than it is. So: seen but not predicted (inferred; whole-grid IoU can't prove one particular car was present).
+</details>
+
+**Q4.** Research question 3: does offline IoU predict the closed-loop drop? What did we measure, and why is the answer what it is?
+<details><summary>Model answer</summary>
+
+With one model, the test is per route: online vehicle IoU vs ΔDS gave Spearman 0.11 (p 0.12), −0.07 excluding construction; pedestrians 0.14. So no. IoU is a cell average dominated by large, easy, nearby cars. The failures came from a class that was never trained (props: a few cells of the vehicle channel) and from velocity/prediction errors, which IoU doesn't measure at all. Closed-loop evaluation is needed because the planner cares about specific objects at specific moments, not average pixel overlap.
+</details>
+
+**Q5.** The dev subset gave ΔDS −7.5 [−12.8, −2.6], held-out +1.0. Why might the dev subset be biased, and in which direction?
+<details><summary>Model answer</summary>
+
+The 20 dev routes were used to tune B1–B3 (cost weights, safety thresholds), so B3 is fitted to them: its score there is optimistic, which makes any change look worse. They're also only 20 routes with 3 Town13 routes, so the CIs are wide. Held-out routes were never used for tuning; that's the number to report, with dev as a sanity check.
+</details>
