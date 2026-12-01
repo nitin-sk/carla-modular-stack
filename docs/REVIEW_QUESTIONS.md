@@ -380,13 +380,13 @@ Blob-centre jitter of a few tenths of a metre became velocity and acceleration: 
 **Q3.** Why did the merge_side override fire so much less in B4 (active ticks 8,063 → 1,060), and why is "less flicker" the wrong explanation?
 <details><summary>Model answer</summary>
 
-Flicker would cut raw on/off events but keep the episode count and active time roughly the same. Here merged episodes fell 46 % and active time 87 %, and 10 routes lost merge_side entirely. The side cars were in the BEV (vehicle IoU 0.6–0.9 in the 2 s before each impact), but merge_side needs the car's velocity and predicted lane path. With zero-initialised velocity, a 3-hit gate and a smooth CV filter, a car cutting in looks slower or later than it is. So: seen but not predicted (inferred; whole-grid IoU can't prove one particular car was present).
+Flicker would cut raw on/off events but keep the episode count and active time roughly the same. Here merged episodes fell 46 % and active time 87 %, and 10 routes lost merge_side entirely. The side cars were in the BEV (vehicle IoU 0.6–0.9 in the 2 s before each impact), but merge_side needs the car's velocity and predicted lane path. With zero-initialised velocity, a 3-hit gate and a smooth CV filter, a car cutting in looks slower or later than it is. So: seen but not predicted. The likely mechanism is that B4 crept into the merge zone where B3 held earlier, and the side car moved into a slow or stopped ego (7 of 11 impacts at ≤ 0.5 m/s). Inferred; whole-grid IoU can't prove one particular car was present).
 </details>
 
-**Q4.** Research question 3: does offline IoU predict the closed-loop drop? What did we measure, and why is the answer what it is?
+**Q4.** Research question 3: is offline IoU related to the closed-loop drop? What did we measure, and why is the answer what it is?
 <details><summary>Model answer</summary>
 
-With one model, the test is per route: online vehicle IoU vs ΔDS gave Spearman 0.11 (p 0.12), −0.07 excluding construction; pedestrians 0.14. So no. IoU is a cell average dominated by large, easy, nearby cars. The failures came from a class that was never trained (props: a few cells of the vehicle channel) and from velocity/prediction errors, which IoU doesn't measure at all. Closed-loop evaluation is needed because the planner cares about specific objects at specific moments, not average pixel overlap.
+With one model, the test is per route: online vehicle IoU vs ΔDS gave Spearman 0.11 (p 0.12), −0.07 excluding construction; pedestrians 0.14. So: no detectable per-route relationship (one seed, noisy ΔDS). Not proof that IoU is irrelevant; one model and one seed can't show a weak link. IoU is a cell average dominated by large, easy, nearby cars. The failures came from a class that was never trained (props: a few cells of the vehicle channel) and from velocity/prediction errors, which IoU doesn't measure at all. Closed-loop evaluation is needed because the planner cares about specific objects at specific moments, not average pixel overlap.
 </details>
 
 **Q5.** The dev subset gave ΔDS −7.5 [−12.8, −2.6], held-out +1.0. Why might the dev subset be biased, and in which direction?

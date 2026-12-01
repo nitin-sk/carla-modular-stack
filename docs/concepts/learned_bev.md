@@ -68,7 +68,8 @@ camera (narrow) ─► light net ─► smoother ─► stop line?         HD ma
 - **Untrained classes don't exist.** 15 of the 29 held-out collisions were construction props. IoU didn't warn us,
   because the props are a tiny part of the vehicle channel.
 - **Seeing isn't predicting.** Side cars stayed in the BEV (IoU 0.6–0.9 before impact), but slow or late velocities
-  meant the merge_side check rarely fired. Active override time fell 87 % vs B3.
+  meant the merge_side check rarely fired. Active override time fell 87 % vs B3. Likely mechanism (inferred): B4 crept
+  into the merge zone where B3 held earlier, and the side car moved into a slow or stopped ego.
 - **Test data leakage.** The first light models had seen the selection split; they were retrained (`--select`) before
   choosing N.
 - **Driving Score can hide a safety regression.** Held-out DS was equal (+1.0 [−1.7, +3.9]), but collisions/km tripled.
@@ -80,5 +81,6 @@ filter gives them velocities. Traffic lights are located from the map and read b
 asymmetric smoother. The output has exactly the same format as the oracle, so the planner doesn't change. On 200
 held-out routes, driving score was unchanged, but collisions per km went from 0.75 to 2.3. Half of those were
 construction props we never trained on; most of the rest were side cars the model saw but didn't predict would
-merge. And per-route IoU didn't predict the score change at all (Spearman 0.11), which is the case for evaluating
+merge, so it crept into the merge zone where the oracle stack held back. And there was no detectable per-route
+relationship between IoU and the score change (Spearman 0.11, one seed, noisy ΔDS), which is the case for evaluating
 closed-loop instead of trusting offline metrics."

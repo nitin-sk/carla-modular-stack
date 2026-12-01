@@ -112,4 +112,4 @@
 - Collisions per km about 3× B3 on both; 15/29 held-out collisions are static traffic-warning props (not a training target, D-051).
 - Learned: DS can hide a safety regression; the dev subset (also used for tuning) was a pessimistic estimate here.
 - Next: Phase 4 gate (IoU vs closed-loop plot, review questions), then wait for go-ahead.
-- 2026-12-01 gate checks: the construction pocket costs B4 DS (−6.3); outside it ΔDS +1.9. Collisions/km without props 1.11 (B3 0.75). The merge_side drop is a prediction miss, not flicker. RQ3: per-route IoU doesn't predict ΔDS (ρ 0.11). Concept note learned_bev.md and Phase 4 review questions added.
+- 2026-12-01 gate checks: the construction pocket costs B4 DS (−6.3); outside it ΔDS +1.9. Collisions/km without props 1.11 (B3 0.75). The merge_side drop is a prediction miss, not flicker. RQ3: no detectable per-route relationship (one seed, noisy ΔDS), ρ 0.11. Concept note learned_bev.md and Phase 4 review questions added.
