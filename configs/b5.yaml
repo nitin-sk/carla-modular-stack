@@ -1,0 +1,60 @@
+# B5: B4 with the networks run by TensorRT FP16 engines (D-056). Question: latency at equal score.
+# Exactly one change from configs/b4.yaml: `bev.type` (learned -> learned_trt). Same checkpoints, pillars, threshold,
+# tracker, light logic, planner, safety and controller; engines from perception/export_trt.py (results/phase5/engines).
+name: b5
+seed: 0
+
+# Simulator-truth inputs (D-008/D-015/D-024): B1 also uses the oracle BEV (grid + object list with velocities).
+privileged: [gt_ego_pose, dense_route, speed_limit, hd_map]
+
+bev:
+  type: learned_trt
+  params:
+    video: false
+
+planner:
+  type: lattice
+  params:
+    # speed reference = B0's speed profile (same values as configs/b0.yaml route_follow)
+    v_max: 8.33
+    v_hard_max: 20.0
+    use_speed_limit: true
+    a_lat_max: 2.0
+    a_dec: 2.5
+    # cost weights v0 (planning/costs.py); tuned on dev only, every change logged in DECISIONS.md
+    weights: {lat_jerk: 0.05, lon_jerk: 0.02, offset: 2.0, speed: 1.0, proximity: 5.0, consistency: 0.5, lane_change: 5.0, oncoming: 20.0, progress: 1.0}
+
+safety:
+  type: ttc
+  params:
+    # D-048 values (planning/safety.py SafetyConfig defaults, written out so the result folder records them)
+    horizon: 4.0
+    a_yield: 2.0
+    a_comfort: 4.0
+    a_emergency: 8.0
+    margin_vehicle: 0.2
+    margin_static: 0.1
+    margin_pedestrian: 0.5
+    hold_ticks: 10
+    # D-048 update (a, ii): constant-acceleration prediction for the clearly braking in-lane lead only
+    lead_accel_prediction: true
+    accel_lead_only: true
+    accel_window_s: 0.25
+    accel_threshold: -3.5
+    accel_persist_ticks: 1
+
+controller:
+  type: pp_pid
+  params:
+    lookahead_gain: 0.8
+    lookahead_min: 4.0
+    lookahead_max: 20.0
+    throttle_max: 0.75
+    pid: {kp: 0.25, ki: 0.05, kd: 0.02, i_limit: 0.3}
+
+vehicle_fallback:
+  wheelbase: 2.9
+  rear_offset: -1.4
+  max_steer_deg: 70.0
+
+log_every_tick: true

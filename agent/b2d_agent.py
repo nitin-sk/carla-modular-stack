@@ -43,6 +43,7 @@ from planning.safety import SafetyConfig, TTCSafetyLayer, in_lane_lead
 DT = 0.05  # the leaderboard runs at 20 Hz
 
 BEV_PROVIDERS = {"oracle": (OracleBEV, OracleBEVConfig)}  # "learned" is imported on demand (torch; B4, D-053)
+LEARNED = ("learned", "learned_trt")  # B4 (torch) and B5 (TensorRT, D-056): same provider code, same logging
 PLANNERS = {"route_follow": (RouteFollower, RouteFollowConfig), "lattice": (LatticePlanner, LatticeConfig)}
 TERMS = ("lat_jerk", "lon_jerk", "offset", "speed", "proximity", "consistency", "lane_change", "oncoming",
          "progress")
@@ -127,13 +128,16 @@ class ModularAgent(AutonomousAgent):
             if self.cfg.bev.type == "learned" and "learned" not in BEV_PROVIDERS:
                 from bev.learned import LearnedBEV, LearnedBEVConfig
                 BEV_PROVIDERS["learned"] = (LearnedBEV, LearnedBEVConfig)
+            if self.cfg.bev.type == "learned_trt" and "learned_trt" not in BEV_PROVIDERS:  # B5 (D-056)
+                from bev.learned_trt import LearnedTRTBEV, LearnedTRTBEVConfig
+                BEV_PROVIDERS["learned_trt"] = (LearnedTRTBEV, LearnedTRTBEVConfig)
             b_cls, b_params = BEV_PROVIDERS[self.cfg.bev.type]
             bev_cfg = build_params(b_params, self.cfg.bev.params, "bev")
             self.bev = b_cls(bev_cfg)
             self.bev.set_route(self.route)
             # B4 logging only (D-053): the oracle BEV on the same tick, computed after the control is decided
             self._oracle = None
-            if self.cfg.bev.type == "learned" and getattr(bev_cfg, "log_oracle", False):
+            if self.cfg.bev.type in LEARNED and getattr(bev_cfg, "log_oracle", False):
                 self._oracle = OracleBEV(OracleBEVConfig(lane_prediction=False))
                 self._oracle.set_route(self.route)
             if getattr(bev_cfg, "video", False):
@@ -330,7 +334,8 @@ class ModularAgent(AutonomousAgent):
             "vehicle_geometry": {"source": self._geom_source, **(g.__dict__ if g else {}),
                                  "raw_first_tick": getattr(self, "_geom_raw_first", None)},
             **({"torch_peak_vram_mib": round(__import__("torch").cuda.max_memory_allocated() / 2**20)}
-               if self.cfg.bev.type == "learned" else {}),
+               if self.cfg.bev.type in LEARNED else {}),
+            **({"trt_device_mib": self.bev.trt_device_mib} if hasattr(self.bev, "trt_device_mib") else {}),
             **({"collect": {"frames": self.collector.n_saved, "bytes": self.collector.bytes_saved,
                             "save_ms_p50": pct(self.collector.save_ms, 50),
                             "save_ms_p95": pct(self.collector.save_ms, 95)}} if self.collector else {}),

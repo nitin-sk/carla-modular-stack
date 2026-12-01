@@ -1092,3 +1092,32 @@ Dev hand labels for the 9 off-lane events: 18868 × 3 = static prop; 24519 = lat
 **Reading (revised):** B4 roughly matches B3 everywhere except two concentrated losses. First, construction props it was never trained on: it drives into them instead of stalling, which costs DS. Second, side and merging cars that it sees but doesn't predict, which removed most of B3's merge_side holds; B4 crept into the merge zone where B3 held earlier (inferred). The near-equal overall DS is these losses offset by small gains elsewhere (CI includes 0), not B4 trading collisions for progress across the board. The dev subset (also used for tuning) overstated the gap.
 **Research question 3 (`eval/iou_vs_score.py`, `results/analysis/b4_heldout/iou_vs_ds.png`):** only one model ran closed-loop, so the testable version is per route: B4's online IoU vs that route's ΔDS. Vehicles: Spearman ρ 0.11 (p 0.12, n 200); excluding construction −0.07 (p 0.37). Pedestrians: 0.14 (p 0.09, n 157); excluding construction 0.09. **Answer: no detectable per-route relationship (one seed, noisy ΔDS).** The losses come from specific classes and behaviours (props never trained on; side cars seen but not predicted to merge) that hardly move a cell-level IoU.
 **Interview soundbite:** "Swapping oracle perception for a LiDAR U-Net cost no driving score on 200 held-out routes outside two failure pockets: construction props the model never learned, and side cars it saw but didn't predict would merge. Those two pockets account for all the extra collisions."
+
+## D-056: TensorRT FP16 engines for B5; Conv+BN folded in fp32; the "B5 ≈ B4" rule fixed before running (Phase 5)
+**Context:** B5 = B4 with only the inference engine changed. The networks: PillarUNet `ped_b`, LightNet `light_v1` (whole frame), `light_crop_v1` (crop). B4 runs them in PyTorch under bf16 autocast.
+**Options considered:** (a) `torch.compile` / Torch-TensorRT; (b) ONNX → TensorRT engines run from Python with torch-owned buffers; (c) `trtexec` + a C++ runtime.
+**Decision:** (b). TensorRT 11.5.0.63 (pip `tensorrt-cu12` in the `av` env; pure additions: tensorrt, onnx 1.23.2, onnxscript, onnx-ir, protobuf, ml_dtypes; numpy unchanged; 6.3 GB on disk). ONNX opset 18, dynamic batch 1–64 with a profile optimised for batch 1. `perception/export_trt.py` builds; `perception/trt_runtime.py` (`TRTModule`) runs on its own CUDA stream, ordered with torch's both ways. `bev/learned_trt.py` subclasses the frozen `LearnedBEV` and swaps only `self.unet` and `self.light`. `configs/b5.yaml` differs from b4.yaml only in `bev.type: learned_trt`. The pip wheel has no `trtexec`, so engines are built with the Python builder API.
+**FP16 in TensorRT 11:** there's no FP16 builder flag any more; networks are strongly typed, so the precision is the ONNX graph's own. Each model is exported as fp32 in → fp16 inside → fp32 out.
+**Bug found and fixed (BatchNorm overflow):** the first engines lost IoU on split C: vehicles 0.808 → 0.730, pedestrians 0.339 → 0.146 (vs visible). Pure PyTorch fp16 gave the same drop, so TensorRT was faithful and fp16 was the problem. Activations peak at about 4,400, far below the fp16 max of 65,504. The cause is the stored statistics: the bottleneck decoder BN (`dec.0.1`) has running variances up to 1.93e5. A `.half()` cast turns 235 of them into inf, so scale = w/√(var+ε) = 0 and those channels die. TensorRT folds BN into the conv, but from the already-overflowed fp16 values. **Fix:** fold Conv+BN in fp32 (`fuse_conv_bn_eval`), then cast. Max fp32 logit difference after folding is 0.014; folded scales are ≤ 1.6. Regression test: `tests/test_trt.py`.
+**Parity on split C (rules fixed before the first run; `results/phase5/parity.json`):**
+
+| check | rule | PyTorch bf16 (B4) | TensorRT fp16 | pass |
+|---|---|---|---|---|
+| vehicle IoU vs visible / all | Δ ≤ 0.005 | 0.8082 / 0.7448 | 0.8083 / 0.7448 | ✓ |
+| pedestrian IoU vs visible / all | Δ ≤ 0.005 | 0.3395 / 0.2020 | 0.3395 / 0.2022 | ✓ |
+| thresholded cells that differ | report | | 0.0008 % | |
+| light (whole frame), 3,781 frames | agreement ≥ 99.5 % | acc 96.38 % | acc 96.32 %, agreement 99.95 % | ✓ |
+| light (crop) | agreement ≥ 99.5 % | acc 97.01 % | acc 96.99 %, agreement 99.89 % | ✓ |
+| switched lights + smoother N = 2, dangerous stop → go | Δ ≤ 0.5 pt | 27/632 = 4.27 % | 27/632 = 4.27 % | ✓ |
+| costly go → stop | report | 28/143 = 19.58 % | 27/143 = 18.88 % | |
+
+**Latency, warm, batch 1, as the provider uses each model (`perception/bench_trt.py`, no CARLA, p50/p95 ms):** U-Net (incl. sigmoid + copy to CPU) 1.10/1.13 → 0.25/0.26; light 1.04/1.19 → 0.27/0.28; light crop 1.06/1.20 → 0.30/0.31. About 4× faster, but that saves only about 1.7 ms per tick against a B4 BEV p50 of about 17 ms (smoke 2), so model inference isn't the bottleneck. The standalone "next to CARLA" micro-benchmark crashed CARLA (async Town12 load with sensors), so latency next to CARLA comes from the closed-loop tick logs (`lat_unet_ms`, `lat_light_ms`, `lat_bev_ms`, `lat_total_ms`) of the B4 and B5 runs themselves, on the same routes.
+**"B5 ≈ B4" rule (fixed before any B5 run):**
+- Primary: held-out 200, seed 0. Paired ΔDS = DS(B5) − DS(B4) per route, bootstrap 95 % CI over routes (10,000 resamples, `eval/paired_bootstrap.py`).
+  - **CI entirely inside [−3, +3]: B5 ≈ B4.**
+  - CI excludes 0: B5 differs from B4 (investigate before claiming anything).
+  - Otherwise: inconclusive.
+- Secondary: dev20 × 3 (per-route mean over seeds), same rule, reported alongside.
+- Reported but not part of the rule: collisions per km, red lights, overrides, status mix.
+- Why ΔDS won't be exactly 0 even with near-identical models: closed loop is chaotic. One flipped cell (0.0008 % of cells) can change one tick's plan, and from there the whole route. B4's own seed-to-seed spread on dev was 54.3–58.5 DS.
+**Interview soundbite:** "TensorRT made the networks 4× faster, but only after I found that FP16 silently killed 235 channels: a BatchNorm variance above FP16's maximum. Folding BatchNorm into the convs in FP32 before the cast fixed it, and parity came back to within 0.0002 IoU. Then the closed loop told me inference was never the bottleneck."
