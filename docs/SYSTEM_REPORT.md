@@ -123,3 +123,8 @@ Observations:
   when timing.
 - **VRAM:** CARLA alone peaked at 9.0 GB (after loading Town13) on a 12 GB card, so training
   and CARLA can't share the GPU comfortably. Plan Phase 4 as collect-then-train.
+
+### Visible CARLA window (2026-12-01, scripts/view_replay.sh)
+- Windowed CARLA on this Wayland hybrid laptop needs `VK_ICD_FILENAMES` + PRIME offload (`__NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia`) and `-quality-level=Low`. Without them: `VK_ERROR_DEVICE_LOST` at startup (Epic quality).
+- With them, replaying Town15 route 26370 (B3 and B4) worked 4/4. But loading **Town03** in windowed mode segfaulted the server 3/3, even with a 180 s client timeout. Offscreen (`-RenderOffScreen`), Town03 + `manual_control.py` worked. So: manual driving uses an offscreen server (manual_control draws its own pygame window). Windowed replay of other maps is untested; if one crashes, the fallback is an offscreen server plus a pygame chase camera.
+- A `carla.Client` created before the server listens can block forever despite `set_timeout`: wait for the port first (view_replay.sh does).
