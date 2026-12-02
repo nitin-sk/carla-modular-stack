@@ -1202,3 +1202,34 @@ Latency next to CARLA, dev (p50 / p95 ms, B4 → B5): U-Net 1.93/3.59 → 0.72/3
 - Cheap wins (not done; frozen code): build only the input that's used (whole *or* crop), and skip the training-matching JPEG round trips only after re-checking accuracy without them — about 2–3 ms per light tick.
 **How we know it was right:** the pre-registered held-out CI sits inside ±3 with margin; collision rate without props is identical (1.11/km); results scatter both ways (40/37).
 **Interview soundbite:** "Swapping PyTorch for TensorRT didn't change driving: +0.1 Driving Score, CI ±1.7 on 200 held-out routes, inside the ±3 equivalence band I'd fixed in advance. It made the network 4× faster, but the tick only 1 ms faster, because the time was in JPEG preprocessing and map rasterisation. Profile the whole loop before optimising the model."
+
+## D-058: Write-up choices: baselines split by route file; demo from scratch reruns (Phase 6)
+**Context:** the README needs published baselines and a 60 s demo. Two problems:
+- **Baselines.** Bench2Drive's two 220-route files give different numbers for the same method. TCP is 51.44 on
+  v0.0.4, but the 40.70 often quoted is TCP* on the original file. SimLingo is 86.55 vs 85.07. TF++ 84.21 and PDM-Lite
+  97.02 (arXiv 2412.09602) exist only for the original file.
+- **Demo.** The reported runs logged no BEV grids or camera frames, and windowed CARLA crashes on some map loads.
+
+**Options considered (baselines):** (a) one table with route-file tags; (b) two tables, only the same-file table next to
+our rows.
+**Decision (baselines):** (b).
+- Our rows in that table are all 220 routes at seed 0 (held-out + dev seed 0), matching the published protocol, and
+  are labelled PRIVILEGED.
+- Each number was re-verified against its source on 2026-12-01.
+
+**Options considered (demo):** (a) replay the reported runs' recorder logs and recompute both BEVs during the replay;
+(b) rerun the routes with logging switched on (config only: `video`, `dump_dir`) and render the camera from the rerun's
+own recorder log; (c) camera only.
+**Decision (demo):** (b).
+- How it works: the BEV video and the oracle/learned grids come from the agent's existing logging, so no frozen code
+  changed. Camera and BEV are aligned by the hero's position: offset +0.80 s, mean mismatch ≤ 0.05 m.
+- Why not (a): it would recompute perception outside the agent, with new code.
+- Check: all three reruns reproduced the reported outcomes (17749 Completed DS 100; 18490 prop collision DS 21.5;
+  26370 deadlock DS 40.6), and the captions quote the reported runs.
+
+**Trade-offs / risks:** a rerun is a new episode, so the video is illustrative, not evidence. The README says so.
+Replaying two logs on one CARLA server segfaulted, so it's one route per server.
+**Outcome:** done; README and video as described.
+**Interview soundbite:** "The same method has two different published scores depending on which 220-route file was used.
+So I split the comparison table by route file and only put numbers measured on our file next to ours."
+

@@ -121,3 +121,10 @@
 - Open: map rasteriser (≈ 9 ms) is the real latency target; windowed CARLA crashes on Town03 load.
 - Next: Nitin's go-ahead for Phase 6 (write-up and demo).
 - Light latency: p50 lands on no-light ticks (no network); light ticks ≈ 11 ms, of which ~5 ms preprocessing (JPEG round trips, tensor conversion) and 0.27 ms TensorRT network (D-057).
+
+## 2026-12-01: Phase 6, write-up and demo
+- Built: README (architecture, B0–B5 table from `eval/final_table.py`, plots, failure analysis, baselines split by route file, limitations, setup), demo video (`scripts/demo/`), resume bullets + 2-min walkthrough (`docs/RESUME.md`), an outcome line on every decision (D-001–D-055), D-058.
+- Learned: published numbers need their variant and route file. TCP 51.44 (v0.0.4) and TCP* 40.70 (original file) are different things; TF++ 84.21 / PDM-Lite 97.02 are original-file numbers.
+- Found: one D-048 criterion was not met (36792's rear-end remains); recorded as such. Two CARLA replays on one server segfault.
+- Open: review session (Nitin, separately).
+

@@ -251,7 +251,20 @@ The checkpoints go under `results/phase4/` and the engines under `results/phase5
 
 ## Demo video
 
-`docs/media/demo.mp4`. Contents and sources are listed under "Demo" in `docs/RESUME.md`.
+**`docs/media/demo.mp4`** (53 s, 1728×780, 38 MB; kept out of git by `.gitignore`, so publish it separately, e.g. as a release asset). Each clip shows three panels: the chase camera, the
+oracle BEV and the learned BEV with candidate trajectories.
+
+1. **Success, route 17749.** A pedestrian steps out; the learned BEV sees them and the car stops, then continues. The
+   reported B5 run on this route completed with DS 100.
+2. **Failure, route 18490.** The construction props are in the oracle BEV but missing from the learned one, and the car
+   hits a traffic-warning sign. Reported DS: 21.5.
+3. **Known planner limit, route 26370.** A close-quarters deadlock: the car waits out the time limit. Reported DS:
+   40.6.
+
+**How it was made (D-058):** scratch reruns with the final stack's config plus logging switches
+(`configs/demo/b5_demo.yaml`). The camera was rendered offscreen from the reruns' recorder logs
+(`scripts/demo/render_camera.sh`, one route per call) and composed by `scripts/demo/make_demo.py`. All three reruns
+reproduced the reported outcome. The captions quote the reported runs, not the reruns.
 
 ## Documentation
 
