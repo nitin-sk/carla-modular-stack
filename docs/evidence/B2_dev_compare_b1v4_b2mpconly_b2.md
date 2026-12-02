@@ -1,11 +1,11 @@
 # B2 result: b1_dev_v4 vs b2_dev_mpc_only vs b2_dev (D-046)
 
 dev20 = TUNING SET, seeds 0–2, PRIVILEGED (oracle BEV, exact pose), route file `bench2drive_0.0.4_val.xml`. B2 runs at
-commit ab7ecf4; B1 v4 at its frozen commit (D-040). Copied from `results/` (not tracked in git) so the evidence lives in the repo.
+commit 97a93de; B1 v4 at its frozen commit (D-040). Copied from `results/` (not tracked in git) so the evidence lives in the repo.
 
 Run manifests (sha256 of MANIFEST.sha256): b1_dev_v4 `8ed13b0f…`, b2_dev_mpc_only `432e8660…`, b2_dev `adca6b48…`.
 Controller table: `python eval/compare_control.py results/b1_dev_v4 results/b2_dev_mpc_only results/b2_dev --seeds 0,1,2`
-with the stop-episode definition of 954ac97 (SOURCE.json says ab7ecf4 because the fix was not yet committed when it ran; a1 is superseded).
+with the stop-episode definition of 09eafc2 (SOURCE.json says 97a93de because the fix was not yet committed when it ran; a1 is superseded).
 
 ## Aggregate scores (3 seeds, mean ± std [min–max])
 

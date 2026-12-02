@@ -107,7 +107,7 @@
 - Next: review of the smoke report, then dev20 × 3 seeds.
 
 ## 2026-11-30: B4 runs and failure analysis (Phase 4 steps 8–10)
-- Ran B4 (frozen 44631da) dev20 × 3 and held-out 200 at seed 0; no crashes.
+- Ran B4 (frozen 0353a74) dev20 × 3 and held-out 200 at seed 0; no crashes.
 - ΔDS B4 − B3: dev −7.5 [−12.8, −2.6]; held-out +1.0 [−1.7, +3.9]; Town13 (unseen) −2.7 [−6.4, +0.5].
 - Collisions per km about 3× B3 on both; 15/29 held-out collisions are static traffic-warning props (not a training target, D-051).
 - Learned: DS can hide a safety regression; the dev subset (also used for tuning) was a pessimistic estimate here.
@@ -123,7 +123,7 @@
 - Light latency: p50 lands on no-light ticks (no network); light ticks ≈ 11 ms, of which ~5 ms preprocessing (JPEG round trips, tensor conversion) and 0.27 ms TensorRT network (D-057).
 
 ## 2026-12-01: Phase 6, write-up and demo
-- Built: README (architecture, B0–B5 table from `eval/final_table.py`, plots, failure analysis, baselines split by route file, limitations, setup), demo video (`scripts/demo/`), resume bullets + 2-min walkthrough (`docs/RESUME.md`), an outcome line on every decision (D-001–D-055), D-058.
+- Built: README (architecture, B0–B5 table from `eval/final_table.py`, plots, failure analysis, baselines split by route file, limitations, setup), demo video (`scripts/demo/`), an outcome line on every decision (D-001–D-055), D-058.
 - Learned: published numbers need their variant and route file. TCP 51.44 (v0.0.4) and TCP* 40.70 (original file) are different things; TF++ 84.21 / PDM-Lite 97.02 are original-file numbers.
 - Found: one D-048 criterion was not met (36792's rear-end remains); recorded as such. Two CARLA replays on one server segfault.
 - Open: review session (separately).

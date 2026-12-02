@@ -14,3 +14,4 @@ data/
 # local tool configuration (not part of the project)
 [C]LAUDE.md
 .[c]laude/
+docs/RESUME.md

@@ -1,5 +1,5 @@
 # Held-out 200 routes, seed 0 (bench2drive_0.0.4_val.xml minus dev20, PRIVILEGED), frozen commits
-B0 3164810, B1 v4 1c5f419, B2 = b2_mpc_only ab7ecf4 (D-046), B3 fda0e1f (D-049). 0 crashes, 0 retries.
+B0 b7cee89, B1 v4 7d4f057, B2 = b2_mpc_only 97a93de (D-046), B3 62e21b1 (D-049). 0 crashes, 0 retries.
 
 | | DS mean | per-route sd (IQR) | RC % | collisions / km (count) | dev20 seed 0 DS | dev20 3-seed DS |
 |---|---|---|---|---|---|---|

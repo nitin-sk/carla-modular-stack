@@ -1,5 +1,5 @@
 # B3 dev run vs B1 v4 (dev20 × seeds 0–2, bench2drive_0.0.4_val.xml, PRIVILEGED)
-Sources: `results/b3_dev` (finalized; code fda0e1f, D-049), `results/b1_dev_v4`; `eval/compare_control.py` → `results/analysis/b3_dev/compare_control_b1v4_merged` (adds the merged override count).
+Sources: `results/b3_dev` (finalized; code 62e21b1, D-049), `results/b1_dev_v4`; `eval/compare_control.py` → `results/analysis/b3_dev/compare_control_b1v4_merged` (adds the merged override count).
 
 | | B1 v4 | B3 |
 |---|---|---|
