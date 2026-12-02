@@ -1,6 +1,6 @@
 """B5 BEV provider: B4's LearnedBEV with the networks run by TensorRT FP16 engines (Phase 5, D-056).
 
-Everything else is inherited unchanged from bev/learned.py (frozen at 44631da): pillars, threshold, detections,
+Everything else is inherited unchanged from bev/learned.py (frozen at 0353a74): pillars, threshold, detections,
 tracker, lane paths, light selection, smoother, JPEG round trip, debug fields. Only self.unet and self.light are
 swapped for TRTModule objects that take and return the same float32 tensors, so B4 -> B5 changes only the
 inference engine. The engines are built by perception/export_trt.py (Conv+BN folded in fp32, then fp16).
