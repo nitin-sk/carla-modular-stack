@@ -275,7 +275,7 @@ def run(args) -> int:
             actors = [lidar, cam, *controllers]
             name = f"{args.town}_s{args.seed}_ep{ep_i:03d}"
             col = Collector(ccfg, Path(args.out), name)
-            # light cross-check (Nitin): CARLA's own "light affecting the hero" next to our route-based label, per
+            # light cross-check: CARLA's own "light affecting the hero" next to our route-based label, per
             # saved tick; frames where they disagree are dropped at dataset build (perception/collect_data.py is
             # imported by the running A/C collection, so this is a sidecar file instead of a frame field)
             tl_lines: list[str] = []

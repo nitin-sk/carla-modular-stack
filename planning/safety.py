@@ -18,7 +18,7 @@ Per tick:
      a drivable cell (or inside the car's own footprint), forces at least `comfort`, whatever CV predicts.
   5. Hysteresis: an override is held until the plan has been conflict-free for 0.5 s.
 
-Which objects (Nitin's change 1 to D-048): followers in OUR lane are ignored (they must avoid us; CV puts every faster
+Which objects (change 1 to D-048): followers in OUR lane are ignored (they must avoid us; CV puts every faster
 follower into our bumper under every profile), judged physically from the lattice's lane reference (D-036). Rear
 objects in another lane are checked: they matter only if their predicted path enters our corridor.
 
@@ -92,7 +92,7 @@ def _wrap(a: float) -> float:
 
 def in_path_pedestrian(p: Track, traj: Trajectory, ego: EgoState, bev: BEV | None, cfg: SafetyConfig,
                        s_ego: float | None = None) -> bool:
-    """Pedestrian/cyclist inside our corridor ahead within stopping distance, on the road (Nitin's change 2): a
+    """Pedestrian/cyclist inside our corridor ahead within stopping distance, on the road (change 2 to D-048): a
     pedestrian waiting on the sidewalk next to the kerb is not 'in our path'."""
     if p.kind not in ("pedestrian", "cyclist"):
         return False

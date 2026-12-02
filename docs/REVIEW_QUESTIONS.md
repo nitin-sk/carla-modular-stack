@@ -320,7 +320,7 @@ Three of B1 v4's five dev collisions came from behind or the side (36792: a car 
 
 - Classic TTC is 1-D: one lead car, one gap, current speeds. Crossing or merging traffic has no single "gap" in our lane.
 - Ours moves both bodies through time: the ego along the planned path under 5 speed profiles (plan, hold, −2, −4, −8 m/s²), others along their predicted paths, and takes the first circle overlap. Picks the gentlest conflict-free profile, else the latest conflict.
-- It can only brake. A car that merges in *behind* us and closes (36792, a fifth merging car at 10 m/s vs our 8.4) is a rear-end: braking makes contact earlier. Followers in our own lane are also ignored by design (Nitin's rule; CV prediction would make every profile conflict). 36792 stayed at 3 of 3 seeds.
+- It can only brake. A car that merges in *behind* us and closes (36792, a fifth merging car at 10 m/s vs our 8.4) is a rear-end: braking makes contact earlier. Followers in our own lane are also ignored by design (my rule; CV prediction would make every profile conflict). 36792 stayed at 3 of 3 seeds.
 </details>
 
 ### Q3.2 The braking lead and the threshold trade-off

@@ -39,7 +39,7 @@ nor a learned model could tell "wait for green" from "stop, then proceed", so we
 
 Velocities are not in the grid: the oracle also returns `BEV.objects` (a Track per actor with position, size, yaw,
 velocity) for constant-velocity prediction. In Phase 3 a tracker produces the same list from the grid, so the
-planner never changes (Nitin's choice, D-024).
+planner never changes (my choice, D-024).
 
 ## The math: world → grid
 CARLA's frame is **left-handed** (x east, **y south = right**, yaw clockwise seen from above). For an ego at

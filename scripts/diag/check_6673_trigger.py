@@ -1,6 +1,6 @@
 """Exact replica of OppositeVehicleRunningRedLight's collision-location computation for route 6673 (offline map)."""
-import sys, math, numpy as np, carla
-sys.path.insert(0, '/home/nitin-skrr/av/Bench2Drive/scenario_runner')
+import os, sys, math, numpy as np, carla
+sys.path.insert(0, os.path.join(os.environ.get('B2D_ROOT', os.path.expanduser('~/av/Bench2Drive')), 'scenario_runner'))
 from srunner.tools.scenario_helper import get_junction_topology, filter_junction_wp_direction
 xodr = open(sys.argv[1]).read()
 m = carla.Map('Town12', xodr)

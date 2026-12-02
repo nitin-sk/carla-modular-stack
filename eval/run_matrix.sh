@@ -10,7 +10,7 @@
 #   results/<name>/summary.{json,md}                       (eval/aggregate_seeds.py)
 #
 # Names (D-018): real runs are b<k>_<label> (e.g. b0_dev, b3_full) and get FINALIZED when all seeds are done:
-# MANIFEST.sha256 + read-only (eval/finalize_run.sh), after which nothing may write there without Nitin's OK.
+# MANIFEST.sha256 + read-only (eval/finalize_run.sh), after which nothing may write there without a deliberate unlock.
 # Everything else (diagnostics, plumbing, --config none, --set ids:...) must be named scratch/<label>.
 #
 # Route sets (all from the official v0.0.4 220-route file):
@@ -58,7 +58,7 @@ elif [[ "$NAME" =~ ^b[0-5](_[A-Za-z0-9.-]+)*$ ]]; then
 else
   echo "--name must be b<k>_<label> (real run) or scratch/<label> (anything else)"; exit 2
 fi
-[ -f "$RUN_DIR/MANIFEST.sha256" ] && { echo "$RUN_DIR is finalized and immutable (D-018); ask Nitin before touching it."; exit 2; }
+[ -f "$RUN_DIR/MANIFEST.sha256" ] && { echo "$RUN_DIR is finalized and immutable (D-018); unlock it deliberately before touching it."; exit 2; }
 
 subset_for() {  # prints a comma-separated id list, or "" for all routes
   python - "$1" <<'EOF'

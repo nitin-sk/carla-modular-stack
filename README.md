@@ -262,7 +262,7 @@ oracle BEV and the learned BEV with candidate trajectories.
    40.6.
 
 **How it was made (D-058):** scratch reruns with the final stack's config plus logging switches
-(`configs/demo/b5_demo.yaml`). The camera was rendered offscreen from the reruns' recorder logs
+(`configs/demo/b5_demo.yaml`, run by `scripts/demo/run_demo.sh`). The camera was rendered offscreen from the reruns' recorder logs
 (`scripts/demo/render_camera.sh`, one route per call) and composed by `scripts/demo/make_demo.py`. All three reruns
 reproduced the reported outcome. The captions quote the reported runs, not the reruns.
 
@@ -272,3 +272,15 @@ reproduced the reported outcome. The captions quote the reported runs, not the r
 - `docs/concepts/`: one note per topic (CARLA basics, BEV, Frenet lattice, TTC safety, pure pursuit/PID, MPC, learned
   BEV, TensorRT, closed-loop evaluation).
 - `docs/LEARNING_LOG.md`, `docs/REVIEW_QUESTIONS.md`, `docs/SYSTEM_REPORT.md`.
+
+## License
+
+Our code and documentation are under the MIT License (`LICENSE`). The repo does **not** include CARLA, Bench2Drive,
+their assets, collected data, trained checkpoints, TensorRT engines or recorder logs.
+- **CARLA** keeps its own license (code MIT; assets CC-BY).
+- **Bench2Drive** keeps its own license (CC-BY-NC-ND unless a file says otherwise). It is used unmodified as an external
+  tool at commit 55831bf, plus a 3-line local Python 3.10 patch applied on your machine by `eval/patch_b2d.sh` (D-005,
+  D-006).
+
+Get both from their official sources.
+

@@ -1,6 +1,6 @@
 """Integration tests for control/pp_pid.py.
 
-The steering geometry (`pure_pursuit_steer`) is Nitin's exercise and has its own tests. Here a
+The steering geometry (`pure_pursuit_steer`) is the Phase 1 exercise function and has its own tests. Here a
 stand-in is monkeypatched in for each test, so these tests check only the code AROUND it:
 rear-axle position, look-ahead point, steer normalisation, throttle/brake mapping.
 """

@@ -1,4 +1,4 @@
-"""TTC safety layer (D-048, with Nitin's two changes): a space-time conflict check of the planner's path over a few
+"""TTC safety layer (D-048, with its two approved changes): a space-time conflict check of the planner's path over a few
 speed profiles. Written before planning/safety.py.
 
 Frame: CARLA (left-handed, +y = right of +x). The ego starts at the origin heading +x unless stated.
@@ -124,7 +124,7 @@ def test_oncoming_car_in_its_own_lane_on_a_curve_is_not_a_threat():
     assert_no_override(out, traj, layer)
 
 
-# ---- rear objects (Nitin's change 1) --------------------------------------------------------------------------------
+# ---- rear objects (change 1) -----------------------------------------------------------------------------------------
 def test_faster_follower_in_our_lane_on_a_free_road_is_ignored():
     """CV puts a faster follower into our back bumper within the horizon under EVERY profile; it must avoid us."""
     layer = TTCSafetyLayer(SafetyConfig())
@@ -175,7 +175,7 @@ def test_follower_ignored_but_stopped_lead_still_braked_for_only_as_hard_as_need
     assert d["safety_profile"] in ("yield", "comfort")  # 8²/(2·2) = 16 m < 30 − 4.9: no emergency needed
 
 
-# ---- pedestrian-in-path rule (Nitin's change 2) ---------------------------------------------------------------------
+# ---- pedestrian-in-path rule (change 2) ------------------------------------------------------------------------------
 def test_pedestrian_on_the_road_walking_out_of_our_path_still_forces_a_stop():
     """CV says it clears our corridor before we arrive; a pedestrian standing on the road in our path is not a bet."""
     layer = TTCSafetyLayer(SafetyConfig())

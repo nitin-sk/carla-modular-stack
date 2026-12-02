@@ -1,4 +1,6 @@
-# Demo only (Phase 6): configs/b5.yaml with logging switched on, nothing else changed. Results go to results/scratch/demo
+# Demo only (Phase 6). Run via scripts/demo/run_demo.sh, which replaces ${REPO} with the repo's absolute path
+# (the evaluator runs from the Bench2Drive folder, so a relative dump_dir would land there).
+# configs/b5.yaml with logging switched on, nothing else changed. Results go to results/scratch/demo
 # and are NOT reportable (the reruns are new episodes; the README cites results/b5_* only).
 # Changes vs b5.yaml: name, bev.params.video (BEV + trajectories mp4 per route), bev.params.dump_dir/dump_every
 # (learned + oracle grids every tick, for the oracle-vs-learned panel).
@@ -16,7 +18,7 @@ bev:
   params:
     video: true
     dump_every: 1
-    dump_dir: /home/nitin-skrr/projects/carla-modular-stack/results/scratch/demo/grids
+    dump_dir: ${REPO}/results/scratch/demo/grids
 
 planner:
   type: lattice

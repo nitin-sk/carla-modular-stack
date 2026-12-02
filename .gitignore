@@ -10,3 +10,7 @@ data/
 *.pt
 .vscode/
 !tests/data/
+
+# local tool configuration (not part of the project)
+[C]LAUDE.md
+.[c]laude/

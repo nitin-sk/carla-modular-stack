@@ -110,7 +110,7 @@ CARLA-specific points:
 ## How it maps to our code
 | Concept | Where |
 |---|---|
-| Arc geometry | `control/pure_pursuit.py::pure_pursuit_steer` (exercise skipped; implemented with line-by-line comments, **study step 2, the frame rotation**) + `tests/test_pure_pursuit.py` |
+| Arc geometry | `control/pure_pursuit.py::pure_pursuit_steer` (Phase 1 exercise; implemented with line-by-line comments, **study step 2, the frame rotation**) + `tests/test_pure_pursuit.py` |
 | Rear-axle position, look-ahead point (along the path), δ → steer, PID → throttle/brake | `control/pp_pid.py::PurePursuitPID.step` + `tests/test_pp_pid.py` |
 | Vehicle geometry (wheelbase, rear-axle offset, max steer) read from CARLA physics | `agent/b2d_agent.py::vehicle_geometry`. Measured: L = 2.86 m, rear axle −1.38 m, δ_max = 70° |
 | Speed PID (anti-windup, derivative on measurement) | `control/pid.py::PID` + `tests/test_pid.py` |

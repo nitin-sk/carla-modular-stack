@@ -16,4 +16,4 @@ def assert_writable(target: str | Path) -> None:
         if (d / "MANIFEST.sha256").exists():
             raise PermissionError(
                 f"{target} is inside the finalized (immutable) run {d}. "
-                "Write re-analysis to results/scratch/… with --out, or ask Nitin (D-018).")
+                "Write re-analysis to results/scratch/… with --out, or unlock it deliberately (D-018).")

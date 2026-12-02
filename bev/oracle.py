@@ -11,7 +11,7 @@ Channels (docs/concepts/bev.md, D-024/D-026), ego-centred grid from bev.rasteriz
   7 same_direction  lanes heading within ±90° of the ego + junction interiors (from the map; D-030)
 
 Also returns BEV.objects: every drawn actor as a Track (world frame, with velocity and yaw), so the planner can
-predict motion (Nitin's choice, D-024). For B4/B5, Phase 3's tracker fills `objects` from the learned grid instead.
+predict motion (D-024). For B4/B5, Phase 3's tracker fills `objects` from the learned grid instead.
 
 Hidden actors: scenarios park actors far below the map (≈ −100 m / −500 m) before they appear; anything more
 than HIDDEN_DZ below or above the ego is ignored.

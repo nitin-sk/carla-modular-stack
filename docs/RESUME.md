@@ -34,7 +34,7 @@ runs). Say so if asked to compare with end-to-end leaderboard methods.
 > Each experiment changes one thing. Adding the planner to plain route following cut collisions from 13.3 to 0.9 per
 > km. The safety layer brought it to 0.75. Then I swapped the oracle BEV for a LiDAR U-Net plus a camera light
 > classifier. Driving Score didn't move: plus 1.0, with a confidence interval from minus 1.7 to plus 3.9. But
-> collisions per km tripped to 2.3. The failure analysis explained why. Fifteen of the 29 collisions were construction
+> collisions per km tripled to 2.3. The failure analysis explained why. Fifteen of the 29 collisions were construction
 > cones, a class the model was never trained on. Most of the rest were cars merging from the side. They were in the
 > BEV, but the tracker's velocity estimate was too slow to predict the merge. Offline IoU didn't predict which routes
 > got worse: I found no detectable per-route relationship. That's why you need closed-loop evaluation.
@@ -61,5 +61,5 @@ runs). Say so if asked to compare with end-to-end leaderboard methods.
 ## Demo
 
 `docs/media/demo.mp4`, built by `scripts/demo/make_demo.py`. It uses scratch reruns of three held-out and dev routes
-with the final stack (B5 config, logging switches on: `configs/demo/b5_demo.yaml`). These are new episodes and are not
+with the final stack (B5 config, logging switches on: `configs/demo/b5_demo.yaml`, run via `scripts/demo/run_demo.sh`). These are new episodes and are not
 reported results. The reported results for these routes are quoted in the video captions from `results/b5_*`.

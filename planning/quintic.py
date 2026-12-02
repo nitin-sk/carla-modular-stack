@@ -25,7 +25,7 @@ def quintic_coefficients(x0: float, v0: float, a0: float, x1: float, v1: float, 
     and move the known terms to the right-hand side).
 
     Raises ValueError if T <= 0.
-    (Exercise offered to Nitin in Phase 2; he chose to skip it, so implemented here.)
+    (Phase 2 exercise function.)
     """
     if T <= 0:
         raise ValueError("T must be positive")

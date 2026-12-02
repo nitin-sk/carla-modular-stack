@@ -3,7 +3,7 @@
 #   1. MANIFEST.sha256: checksum of every file in the run, so any later change is detectable (eval/verify_run.sh)
 #   2. FINALIZED.txt: when, and from which commit
 #   3. chmod -R a-w: accidental overwrites/deletes (by any script or tool) fail with "Permission denied"
-# Called by eval/run_matrix.sh after all seeds of a non-scratch run. Undoing it (chmod -R u+w) is Nitin's call.
+# Called by eval/run_matrix.sh after all seeds of a non-scratch run. Undoing it (chmod -R u+w) is a deliberate manual step.
 set -euo pipefail
 RUN_DIR=${1:?usage: finalize_run.sh <results/run_dir>}
 REPO=$(cd "$(dirname "$0")/.." && pwd)

@@ -105,9 +105,9 @@ distance and reacts, so this table is the safety layer's behaviour on its own, n
 1. **Followers break CV-based TTC.** A faster car behind us in our lane, extrapolated at constant velocity, hits our
    bumper under *every* profile, so every profile "conflicts" and the layer chooses nonsense. Followers in our own
    lane are ignored (they must avoid us). Followers in *another* lane are kept, because one merging into us is the
-   36792 collision (Nitin's change 1).
+   36792 collision (my change 1).
 2. **Kerbside pedestrians.** A "pedestrian near our path → stop" rule stops for everyone waiting at a crossing. The
-   rule only counts pedestrians on drivable cells or inside the car's own footprint (Nitin's change 2).
+   rule only counts pedestrians on drivable cells or inside the car's own footprint (my change 2).
 3. **Constant velocity underestimates a braking lead** (table above): the gentlest-conflict-free rule then picks
    too gentle a profile, tick after tick. Fixed by (a): predict braking vehicles with constant acceleration, but only
    when they are clearly braking (< −1 m/s²), so steady or accelerating leads are predicted exactly as before

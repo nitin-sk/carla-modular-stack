@@ -86,7 +86,7 @@ libraries. The *driver* (CUDA 13.2 API) is backward-compatible with cu128 wheels
 1. ✅ Miniforge installed in `~/miniforge3` (conda 26.9.4); env `av` (Python 3.10.22). `CARLA_ROOT` and `PYTHONPATH` are set as conda env vars (active only inside `av`). Package list in `docs/env_av_freeze.txt`.
 2. ✅ CARLA 0.9.15 + AdditionalMaps installed (sizes verified against server Content-Length).
 3. ✅ Wrong-GPU rendering fixed with `VK_ICD_FILENAMES` (D-002).
-4. ✅ `mesa-utils` + `vulkan-tools` installed by Nitin; `scripts/check_setup.sh` all PASS.
+4. ✅ `mesa-utils` + `vulkan-tools` installed manually; `scripts/check_setup.sh` all PASS.
 
 ## How to launch CARLA (canonical)
 ```bash

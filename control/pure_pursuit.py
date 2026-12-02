@@ -1,6 +1,6 @@
 """Pure pursuit lateral control. See docs/concepts/pure_pursuit_pid.md.
 
-Phase 1 "your turn" exercise: Nitin chose to skip it, so this was implemented with a
+Phase 1 exercise function, implemented with a
 line-by-line explanation (the frame rotation, step 2, is the part to study). Tests:
     pytest tests/test_pure_pursuit.py -v
 """

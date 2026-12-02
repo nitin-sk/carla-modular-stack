@@ -1,6 +1,6 @@
 """Pure pursuit (lateral) + PID (longitudinal) controller: the B0/B1 Controller.
 
-The steering geometry itself is Nitin's `control.pure_pursuit.pure_pursuit_steer`. This module
+The steering geometry itself is `control.pure_pursuit.pure_pursuit_steer`. This module
 does everything around it: where the rear axle is, which look-ahead point to chase, how to turn
 a wheel angle into CARLA's [-1, 1] steer, and how to turn the PID output into throttle/brake.
 """

@@ -1,4 +1,4 @@
-"""Tests for control.pure_pursuit.pure_pursuit_steer (Nitin's Phase 1 exercise).
+"""Tests for control.pure_pursuit.pure_pursuit_steer (the Phase 1 exercise function).
 
 Conventions: CARLA world frame (left-handed: +y is to the RIGHT of +x), positive steer = right.
 Expected values are derived from geometry, not from the formula under test.

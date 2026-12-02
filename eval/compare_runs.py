@@ -2,7 +2,7 @@
 
 Bench2Drive records a MinimumSpeedRouteTest event at 20 route checkpoints ("Average speed is X% of the surrounding
 traffic's one") but does NOT score them (penalty type 'unused', leaderboard/utils/statistics_manager.py:37). Stalled
-or sluggish routes lose only route completion. We report them anyway (Nitin's request):
+or sluggish routes lose only route completion. We report them anyway:
   minspd_n<100   checkpoints where the ego was slower than surrounding traffic
   minspd_mean    mean of min(X, 100) over the route's checkpoints [%]
   DS_lb2         NON-OFFICIAL counterfactual: DS if min-speed were scored as in the original Leaderboard 2.0
