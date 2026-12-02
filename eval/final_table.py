@@ -3,7 +3,8 @@
   PYTHONPATH=$HOME/av/carla/PythonAPI/carla:$PYTHONPATH python -m eval.final_table --out results/analysis/final
 
 Held-out: 200 routes of bench2drive_0.0.4_val.xml, seed 0. DS mean with a bootstrap 95 % CI over routes, and the
-paired ΔDS against the row each run changes one thing from (the experiment matrix). Dev: 20 routes × 3 seeds,
+paired ΔDS against the row each run changes one thing from (the experiment matrix). All 220 at seed 0 (held-out +
+dev seed 0) is what published baselines report. Dev: 20 routes × 3 seeds,
 DS mean ± std over seeds. Collision rates count unique collision infractions per km driven (route length × RC),
 with and without static props (construction cones/warnings, never a training target: D-051).
 """
@@ -67,7 +68,11 @@ def main() -> int:
                   "coll_per_km_excl_props": sum(s["collisions"] - s["props"] for s in seeds) / sum(s["km"] for s in seeds)}
         d = {"DS_mean": float(np.mean([s["DS"] for s in seeds])), "DS_std": float(np.std([s["DS"] for s in seeds], ddof=1)),
              "SR_mean": float(np.mean([s["SR"] for s in seeds])), **pooled, "per_seed_DS": [s["DS"] for s in seeds]}
-        out[row] = {"what": what, "dev_run": f"results/{dev}", "heldout_run": f"results/{ho}", "heldout": h, "dev": d}
+        # all 220 routes at seed 0 (official protocol): held-out 200 + dev 20 seed 0; the published baselines use 220
+        A = {**H, **records(f"results/{dev}", "0")}
+        all220 = {"n": len(A), "DS": float(np.mean([r["scores"]["score_composed"] for r in A.values()])),
+                  "SR": 100 * float(np.mean([r["status"] == "Completed" for r in A.values()]))}
+        out[row] = {"what": what, "all220_seed0": all220, "dev_run": f"results/{dev}", "heldout_run": f"results/{ho}", "heldout": h, "dev": d}
     p = Path(a.out)
     p.mkdir(parents=True, exist_ok=True)
     (p / "final_table.json").write_text(json.dumps(out, indent=1))
