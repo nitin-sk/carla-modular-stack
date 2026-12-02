@@ -420,3 +420,9 @@ Closed-loop driving is chaotic: one flipped cell or a slightly different tick ti
 
 Amdahl's law: the networks were ~2–3 ms of a ~31 ms tick. The BEV step is dominated by the map rasteriser (~9 ms, CPU), plus light-image JPEG decode and preprocessing, pillars and the tracker. The p95 hardly moved because the tail is CPU-side and GPU contention with CARLA's renderer (U-Net p95 3.2 ms next to CARLA vs 0.26 ms alone). Next: cache or vectorise the map rasteriser (e.g. pre-render map tiles and crop/rotate per tick), measured with the same tick logs.
 </details>
+
+**Q5.** The light network was 4× faster in the micro-benchmark, but `lat_light_ms` only went 2.92 → 2.86 ms (dev p50). Explain.
+<details><summary>Model answer</summary>
+
+The metric times the whole light step, not the network. 85 % of ticks have no light within range, so they only do the route projection and light lookup (≈ 1.3 ms dev); that's where the p50 lands, and TensorRT can't touch it. On the 15 % of light ticks (~11 ms), preprocessing dominates: three JPEG round trips (kept so live images match the training cache) plus two image→tensor conversions, ≈ 5.3 ms offline; the network is 1.07 → 0.27 ms. Saving 0.8 ms on 15 % of ticks ≈ 0.12 ms on average, matching what we measured. The plumbing test's 0.21 ms was a route with no lights. Lesson: know exactly what a timer brackets before reading it.
+</details>

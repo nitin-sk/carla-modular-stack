@@ -39,7 +39,7 @@ After a conv `x = W * u` (no bias), the pair is one conv with weights `s_c W_c` 
    map layer ~8 ms | pillars ~1.6 | U-Net ~1.9 | tracker ~1.7 | lights ~3 (incl. JPEG + preprocessing)
  → removing ~1.7 ms of network time can save at most ~10 % of the BEV time.
 ```
-Closed loop, next to CARLA (held-out 200, all ticks after the first, p50 / p95 ms, B4 → B5; D-056):
+Closed loop, next to CARLA (held-out 200, all ticks after the first, p50 / p95 ms, B4 → B5; D-057):
 ```
  U-Net       1.92 / 3.66  →  0.73 / 3.23
  BEV        18.07 / 27.00 → 16.90 / 25.09
@@ -48,6 +48,13 @@ Closed loop, next to CARLA (held-out 200, all ticks after the first, p50 / p95 m
 ```
 Next to CARLA the U-Net p95 is 3.2 ms (vs 0.26 ms alone): GPU contention with the renderer. The p95 tail is
 mostly CPU work (JPEG decode, preprocessing, map), which TensorRT doesn't touch.
+
+Light latency is the clearest example (D-057). `lat_light_ms` p50 2.92 → 2.86 ms on dev because 85 % of ticks
+have no light in range and run no network at all. On a light tick (~11 ms closed loop) the offline breakdown is:
+```
+ q90 JPEG round trip (960×480) 1.67 | resize 0.49 | q92 round trips 1.58 | image_tensor ×2 2.10   = 5.3 ms preprocessing
+ network: PyTorch 1.07 → TensorRT 0.27 ms                                                         (~10 % of the tick)
+```
 
 ## How it maps to our code
 - `perception/export_trt.py`: `fold_batchnorm`, `HalfIO`, `export_onnx`, `build_engine` (writes `results/phase5/engines/`)

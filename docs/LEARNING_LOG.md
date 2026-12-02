@@ -120,3 +120,4 @@
 - Results: held-out ΔDS B5 − B4 +0.11 [−1.63, +1.84] → B5 ≈ B4 (rule fixed in advance); dev +2.97 [−0.24, +7.12] inconclusive. U-Net p50 1.92 → 0.73 ms next to CARLA, whole tick only 31.9 → 30.9 ms.
 - Open: map rasteriser (≈ 9 ms) is the real latency target; windowed CARLA crashes on Town03 load.
 - Next: Nitin's go-ahead for Phase 6 (write-up and demo).
+- Light latency: p50 lands on no-light ticks (no network); light ticks ≈ 11 ms, of which ~5 ms preprocessing (JPEG round trips, tensor conversion) and 0.27 ms TensorRT network (D-057).
