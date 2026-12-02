@@ -1121,3 +1121,18 @@ Dev hand labels for the 9 off-lane events: 18868 × 3 = static prop; 24519 = lat
 - Reported but not part of the rule: collisions per km, red lights, overrides, status mix.
 - Why ΔDS won't be exactly 0 even with near-identical models: closed loop is chaotic. One flipped cell (0.0008 % of cells) can change one tick's plan, and from there the whole route. B4's own seed-to-seed spread on dev was 54.3–58.5 DS.
 **Interview soundbite:** "TensorRT made the networks 4× faster, but only after I found that FP16 silently killed 235 channels: a BatchNorm variance above FP16's maximum. Folding BatchNorm into the convs in FP32 before the cast fixed it, and parity came back to within 0.0002 IoU. Then the closed loop told me inference was never the bottleneck."
+**Outcome (2026-12-01, `results/analysis/b5_heldout/`, `results/analysis/b5_dev/`; runs at c9d8ccc, rc 0, no crashes or retries):**
+
+| | held-out 200, seed 0 (primary) | dev20 × 3 (secondary) |
+|---|---|---|
+| DS B4 → B5 | 51.78 → 51.90 | 56.36 → 59.34 |
+| paired ΔDS [95 % CI] | **+0.11 [−1.63, +1.84]** | +2.97 [−0.24, +7.12] |
+| better / worse / equal routes | 40 / 37 / 123 | 10 / 3 / 7 |
+| verdict | **B5 ≈ B4** | inconclusive (CI too wide for ±3 with n = 20) |
+| collisions/km (excluding props) | 2.31 (1.11) → 2.13 (1.11) | 2.46 (1.85) → 1.83 (1.22) |
+| red lights | 8 → 10 | 7 → 5 |
+| Completed / tick cap / blocked | 68/93/39 → 71/86/43 | 26/28/6 → 25/29/6 |
+| mean RC | 56.0 → 56.5 | 65.9 → 66.5 |
+
+Latency next to CARLA, held-out, all ticks after the first (p50 / p95 ms, B4 → B5): U-Net 1.92/3.66 → 0.73/3.23; lights 3.35/12.17 → 3.34/11.35; BEV 18.07/27.00 → 16.90/25.09; whole tick 31.93/53.25 → 30.90/52.17. Map layer 8.88/10.88 (unchanged) is the largest BEV component. VRAM: TensorRT engines 781 MiB device memory; torch peak 157 → 2 MiB.
+**Was it right?** Yes for the question asked: the engine swap is equivalent on the pre-registered primary test, and the dev "gain" (+2.97, CI includes 0) is the closed-loop noise the rule anticipated (B4's own per-seed dev DS spans 54.3–58.5). Inference speed-up is real (U-Net p50 −62 %) but buys ≈ 1 ms of a ≈ 31 ms tick. The p95 barely moves because the tail is CPU-side (light JPEG/preprocessing, map). Next speed-up target, if any: the map rasteriser, not the networks.

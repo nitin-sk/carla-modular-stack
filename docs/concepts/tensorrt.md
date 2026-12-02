@@ -39,7 +39,15 @@ After a conv `x = W * u` (no bias), the pair is one conv with weights `s_c W_c` 
    map layer ~8 ms | pillars ~1.6 | U-Net ~1.9 | tracker ~1.7 | lights ~3 (incl. JPEG + preprocessing)
  → removing ~1.7 ms of network time can save at most ~10 % of the BEV time.
 ```
-Closed-loop B5 vs B4 latency and score: TBD (b5_dev, b5_heldout; D-056).
+Closed loop, next to CARLA (held-out 200, all ticks after the first, p50 / p95 ms, B4 → B5; D-056):
+```
+ U-Net       1.92 / 3.66  →  0.73 / 3.23
+ BEV        18.07 / 27.00 → 16.90 / 25.09
+ whole tick 31.93 / 53.25 → 30.90 / 52.17      (map layer 8.9 ms, unchanged)
+ Driving Score 51.78 → 51.90, paired ΔDS +0.11 [−1.63, +1.84] → "B5 ≈ B4" under the ±3 rule
+```
+Next to CARLA the U-Net p95 is 3.2 ms (vs 0.26 ms alone): GPU contention with the renderer. The p95 tail is
+mostly CPU work (JPEG decode, preprocessing, map), which TensorRT doesn't touch.
 
 ## How it maps to our code
 - `perception/export_trt.py`: `fold_batchnorm`, `HalfIO`, `export_onnx`, `build_engine` (writes `results/phase5/engines/`)

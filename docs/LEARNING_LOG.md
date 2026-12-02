@@ -113,3 +113,10 @@
 - Learned: DS can hide a safety regression; the dev subset (also used for tuning) was a pessimistic estimate here.
 - Next: Phase 4 gate (IoU vs closed-loop plot, review questions), then wait for go-ahead.
 - 2026-12-01 gate checks: the construction pocket costs B4 DS (−6.3); outside it ΔDS +1.9. Collisions/km without props 1.11 (B3 0.75). The merge_side drop is a prediction miss, not flicker. RQ3: no detectable per-route relationship (one seed, noisy ΔDS), ρ 0.11. Concept note learned_bev.md and Phase 4 review questions added.
+
+## 2026-12-01: Phase 5, TensorRT → B5
+- Built: ONNX → TensorRT 11 FP16 engines (U-Net + 2 light nets), TRTModule runtime, parity + latency scripts, B5 config (only bev.type differs), view_replay.sh.
+- Learned: FP16 overflow can hide in stored BN statistics (var 1.9e5 > 65,504 → 235 dead channels); fold BN in FP32, then cast. Parity then ≤ 0.0002 IoU.
+- Results: held-out ΔDS B5 − B4 +0.11 [−1.63, +1.84] → B5 ≈ B4 (rule fixed in advance); dev +2.97 [−0.24, +7.12] inconclusive. U-Net p50 1.92 → 0.73 ms next to CARLA, whole tick only 31.9 → 30.9 ms.
+- Open: map rasteriser (≈ 9 ms) is the real latency target; windowed CARLA crashes on Town03 load.
+- Next: Nitin's go-ahead for Phase 6 (write-up and demo).

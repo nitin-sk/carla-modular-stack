@@ -394,3 +394,29 @@ With one model, the test is per route: online vehicle IoU vs ΔDS gave Spearman 
 
 The 20 dev routes were used to tune B1–B3 (cost weights, safety thresholds), so B3 is fitted to them: its score there is optimistic, which makes any change look worse. They're also only 20 routes with 3 Town13 routes, so the CIs are wide. Held-out routes were never used for tuning; that's the number to report, with dev as a sanity check.
 </details>
+
+## Phase 5: TensorRT → B5
+
+**Q1.** The first FP16 engine dropped pedestrian IoU from 0.34 to 0.15, though activations never exceeded about 4,400. What was wrong, how did we prove TensorRT itself wasn't at fault, and what's the fix?
+<details><summary>Model answer</summary>
+
+A BatchNorm layer (`dec.0.1`) stored running variances up to 1.93e5, above FP16's maximum of 65,504. Cast to half, 235 became inf, so the BN scale γ/√(σ²+ε) became 0 and those channels died. Proof: running the same model in plain PyTorch FP16 reproduced TensorRT's numbers exactly, so the engine was faithful and the precision was the problem. Fix: fold Conv+BN in FP32 (the folded scale is ≈ 0.002, fine in FP16), then cast. B4 never saw this because bf16 has FP32's exponent range and autocast keeps BN in FP32. A regression test covers it.
+</details>
+
+**Q2.** State the "B5 ≈ B4" rule. Why was it fixed before running, and why did dev come out "inconclusive" while held-out said "≈"?
+<details><summary>Model answer</summary>
+
+Paired ΔDS per route, bootstrap 95 % CI; inside [−3, +3] means equivalent, excluding 0 means different, otherwise inconclusive. Fixing it in advance stops you choosing the test that gives the answer you want after seeing the data. Held-out: +0.11 [−1.63, +1.84], inside ±3. Dev: +2.97 [−0.24, +7.12]: only 20 routes, so the CI is ~7 points wide and can't fit inside ±3 unless the mean is near 0. Note "not different" ≠ "equivalent": equivalence needs a narrow CI, not just one that includes 0.
+</details>
+
+**Q3.** The engines give 0.0008 % different cells, yet 77 of 200 held-out routes changed DS. Why?
+<details><summary>Model answer</summary>
+
+Closed-loop driving is chaotic: one flipped cell or a slightly different tick time can change one plan, the car ends up a few cm elsewhere, and from then on every sensor frame differs. Results scatter both ways (40 better, 37 worse), which is what noise looks like; a systematic regression would skew one way. That's why we compare with a paired CI over many routes rather than per-route equality, and why B4's own seed-to-seed spread (54.3–58.5 dev DS) is the yardstick.
+</details>
+
+**Q4.** The U-Net got 2.6× faster next to CARLA (p50 1.92 → 0.73 ms), but the whole tick only went 31.9 → 30.9 ms. Why, and what would you optimise next?
+<details><summary>Model answer</summary>
+
+Amdahl's law: the networks were ~2–3 ms of a ~31 ms tick. The BEV step is dominated by the map rasteriser (~9 ms, CPU), plus light-image JPEG decode and preprocessing, pillars and the tracker. The p95 hardly moved because the tail is CPU-side and GPU contention with CARLA's renderer (U-Net p95 3.2 ms next to CARLA vs 0.26 ms alone). Next: cache or vectorise the map rasteriser (e.g. pre-render map tiles and crop/rotate per tick), measured with the same tick logs.
+</details>
